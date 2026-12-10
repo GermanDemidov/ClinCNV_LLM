@@ -6,13 +6,13 @@ Usage:
       --samples TN03_T,TN10_T
 
 Writes into --out:
-  <label>_genome_<sample>.png   log2 ratio along the genome: noise-free, noisy, noisy + robust PCA k=1,
+  <label>_genome_<sample>.png   log2 ratio along the genome: noise-free, noisy,
                                 noisy + CNA-safe denoising, with the expected value of the truth
   <label>_heatmap.png           all tumors x genome (2 Mb bins): simulated CNAs (truth), data with
                                 noise, simulated noise, removed by the CNA-safe denoising, denoised
                                 data, data without noise
-  <label>_signal.png            per CNA, median log2 ratio after denoising vs. noise-free, for robust
-                                PCA k=1 and the CNA-safe version (recurrent CNAs highlighted)
+  <label>_signal.png            per CNA, median log2 ratio after the CNA-safe denoising vs.
+                                noise-free (recurrent CNAs highlighted)
   <label>_noise.png             per tumor, noise of the log2 ratio outside CNAs
 """
 
@@ -35,7 +35,6 @@ ORANGE = "#f47230"
 AQUA = "#00b894"
 VIOLET = "#6a4ce2"
 RUNS = [("noise_free", "data without noise (CNAs only)"), ("noisy_no_denoising", "data with noise (CNAs + noise), no denoising"),
-        ("noisy_robust_pca_k_1", "data with noise, robust PCA k=1 (germline --denoise)"),
         ("noisy_cna_safe", "data with noise, CNA-safe denoising (tumor --denoise)")]
 
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": "#bbbbbb", "axes.labelcolor": INK2,
@@ -94,7 +93,7 @@ def plot_genome(dump, label, sample, out, data, truth):
     j = names.index(sample)
     gx, ticks, borders = genome_x(chrom, start)
     exp = expected_track(truth, sample, chrom, start)
-    fig, axes = plt.subplots(len(RUNS), 1, figsize=(11, 7.2), sharex=True, sharey=True)
+    fig, axes = plt.subplots(len(RUNS), 1, figsize=(11, 1.8 * len(RUNS) + 0.6), sharex=True, sharey=True)
     for ax, (tag, title) in zip(axes, RUNS):
         y = data[tag][3][:, j]
         noise = np.median(np.abs(np.diff(y))) / 0.6745 / np.sqrt(2)
@@ -167,7 +166,8 @@ def read_cna(path):
 
 
 def plot_signal(dump, label, out):
-    fig, axes = plt.subplots(1, 2, figsize=(9, 4.3), sharex=True, sharey=True)
+    fig, ax = plt.subplots(1, 1, figsize=(5, 4.6))
+    axes = [ax]
     for ax, (tag, title) in zip(axes, RUNS[2:]):
         rows = read_cna(os.path.join(dump, "cna_%s.tsv" % tag))
         ref = np.array([float(r["ref"]) for r in rows]); val = np.array([float(r["val"]) for r in rows])
@@ -183,9 +183,9 @@ def plot_signal(dump, label, out):
         ax.set_xlabel("median log2 ratio, noise-free")
         ax.legend(frameon=False, fontsize=7.5, loc="upper left")
     axes[0].set_ylabel("median log2 ratio, noisy after denoising")
-    fig.suptitle("Per CNA: signal after denoising vs. noise-free (on the diagonal = untouched)",
+    fig.suptitle("Per CNA: signal after denoising vs. noise-free\n(on the diagonal = untouched)",
                  x=0.01, ha="left", fontsize=10, color=INK)
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
     fig.savefig(os.path.join(out, "%s_signal.png" % label), dpi=110)
     plt.close(fig)
 
