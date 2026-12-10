@@ -8,8 +8,9 @@ Usage:
 Writes into --out:
   <label>_genome_<sample>.png   log2 ratio along the genome: noise-free, noisy, noisy + robust PCA k=1,
                                 noisy + CNA-safe denoising, with the expected value of the truth
-  <label>_heatmap.png           all tumors x genome (2 Mb bins): noisy, removed by the CNA-safe
-                                denoising, denoised, noise-free
+  <label>_heatmap.png           all tumors x genome (2 Mb bins): simulated CNAs (truth), data with
+                                noise, simulated noise, removed by the CNA-safe denoising, denoised
+                                data, data without noise
   <label>_signal.png            per CNA, median log2 ratio after denoising vs. noise-free, for robust
                                 PCA k=1 and the CNA-safe version (recurrent CNAs highlighted)
   <label>_noise.png             per tumor, noise of the log2 ratio outside CNAs
@@ -33,9 +34,9 @@ BLUE = "#257de0"
 ORANGE = "#f47230"
 AQUA = "#00b894"
 VIOLET = "#6a4ce2"
-RUNS = [("noise_free", "noise-free"), ("noisy_no_denoising", "noisy, no denoising"),
-        ("noisy_robust_pca_k_1", "noisy, robust PCA k=1 (germline --denoise)"),
-        ("noisy_cna_safe", "noisy, CNA-safe denoising (tumor --denoise)")]
+RUNS = [("noise_free", "data without noise (CNAs only)"), ("noisy_no_denoising", "data with noise (CNAs + noise), no denoising"),
+        ("noisy_robust_pca_k_1", "data with noise, robust PCA k=1 (germline --denoise)"),
+        ("noisy_cna_safe", "data with noise, CNA-safe denoising (tumor --denoise)")]
 
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": "#bbbbbb", "axes.labelcolor": INK2,
                      "xtick.color": INK2, "ytick.color": INK2, "axes.titlesize": 9,
@@ -105,7 +106,8 @@ def plot_genome(dump, label, sample, out, data, truth):
         ax.set_ylabel("log2 ratio")
         decorate(ax, ticks, borders)
     axes[-1].set_xlabel("chromosome")
-    fig.suptitle("%s: log2 tumor/normal ratio per target (grey) and expected value of the true CNAs (blue)"
+    fig.suptitle("%s: log2 ratio per target (grey). Blue: the simulated CNAs (truth, expected log2 ratio); "
+                 "everything away from the blue line is noise"
                  % sample, x=0.01, ha="left", fontsize=10, color=INK)
     fig.tight_layout(rect=(0, 0, 1, 0.97))
     fig.savefig(os.path.join(out, "%s_genome_%s.png" % (label, sample)), dpi=110)
@@ -125,13 +127,18 @@ def binned(chrom, start, mat, size=2_000_000):
     return out, chrom_of_bin
 
 
-def plot_heatmap(label, out, data):
+def plot_heatmap(label, out, data, truth):
     names, chrom, start, noisy = data["noisy_no_denoising"]
     den = data["noisy_cna_safe"][3]
     clean = data["noise_free"][3]
-    panels = [("noisy", noisy), ("removed (noisy - denoised)", noisy - den),
-              ("noisy, CNA-safe denoising", den), ("noise-free", clean)]
-    fig, axes = plt.subplots(1, 4, figsize=(13, 5.2), sharey=True)
+    expected = np.column_stack([expected_track(truth, n, chrom, start) for n in names])
+    panels = [("1  simulated CNAs (truth):\nexpected log2 ratio", expected),
+              ("2  data with noise\n= CNAs + noise", noisy),
+              ("3  simulated noise\n= 2 minus 6", noisy - clean),
+              ("4  removed by denoising\n= 2 minus 5 (estimated noise)", noisy - den),
+              ("5  data after\nCNA-safe denoising", den),
+              ("6  data without noise\n= CNAs only", clean)]
+    fig, axes = plt.subplots(1, len(panels), figsize=(17, 5.6), sharey=True)
     cmap = plt.get_cmap("RdBu_r")
     for ax, (title, m) in zip(axes, panels):
         b, cb = binned(chrom, start, m)
@@ -140,14 +147,16 @@ def plot_heatmap(label, out, data):
             ax.axvline(k + 0.5, color="white", lw=0.5)
         ax.set_title(title, loc="left", fontsize=8.5)
         ax.set_xticks([])
-        ax.set_xlabel("genome (2 Mb bins, chr1 to chr22)")
+        ax.set_xlabel("genome (2 Mb bins, chr1 to chr22)", fontsize=7.5)
         ax.spines["left"].set_visible(False); ax.spines["bottom"].set_visible(False)
     axes[0].set_yticks(range(len(names)))
     axes[0].set_yticklabels(names, fontsize=5.5)
-    cbar = fig.colorbar(im, ax=axes, fraction=0.015, pad=0.01)
+    cbar = fig.colorbar(im, ax=axes, fraction=0.012, pad=0.01)
     cbar.set_label("median log2 ratio in the bin")
-    fig.suptitle("All tumors: binned log2 ratio. The removed part has no CNA structure; the CNAs stay",
-                 x=0.01, ha="left", fontsize=10, color=INK)
+    fig.suptitle("All tumors (rows), binned log2 ratio. Red and blue blocks are the simulated CNAs (panel 1), "
+                 "present with and without noise (2, 6).\nThe noise (3) has no arm or chromosome structure (it also holds the "
+                 "random read-count noise, which nothing removes); denoising removes the systematic part (4) and keeps the CNAs (5).",
+                 x=0.01, ha="left", fontsize=9.5, color=INK)
     fig.savefig(os.path.join(out, "%s_heatmap.png" % label), dpi=110, bbox_inches="tight")
     plt.close(fig)
 
@@ -218,7 +227,7 @@ def main():
     truth = read_cna_truth(os.path.join(args.dump, "truth.tsv"))
     for s in [x for x in args.samples.split(",") if x]:
         plot_genome(args.dump, args.label, s, args.out, data, truth)
-    plot_heatmap(args.label, args.out, data)
+    plot_heatmap(args.label, args.out, data, truth)
     plot_signal(args.dump, args.label, args.out)
     plot_noise(args.label, args.out, data, truth)
 
