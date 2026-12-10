@@ -103,7 +103,7 @@ The benchmark cohort (`sim40`, CNAs at random, no recurrent ones), tumor TN07:
 
 ![sim40 signal](images/noise_sim40_signal.png)
 
-Tumor-only with a tumor background (no normals, the 25 tumors are their own background), tumor TO13, and all 25 tumors as a heatmap (panels as above; TO12, for example, has simulated gains of chr6, chr13q and chr20p, visible in the truth panel). The recurrent chr9 gain is partly absorbed by the background median in every version (the reason a tumor background should not be used with frequent recurrent CNAs, see the [somatic manual](../somatic_CNA_analysis.md#tumor-only-calling)); germline CNVs of the tumor are not part of the blue line.
+Tumor-only with a tumor background (no normals, the 25 tumors are their own background), tumor TO13, and all 25 tumors as a heatmap (panels as above; TO12, for example, has simulated gains of chr6, chr13q and chr20p, visible in the truth panel). **Why chr1p and chr9q of TO13 do not follow the blue line.** This is not noise, and it is not a plotting error: it is what a tumor background does to recurrent CNAs. In this cohort, chr1p is lost (1/0) in 16 of the 25 tumors and chr9q is gained (2/1) in 14 of them. With the tumors as their own background, every tumor is divided by the median of all tumors, and at chr1p and chr9q that median is a loss or a gain, not 2 copies. TO13 has no chr1p loss, so its normal chr1p looks like a gain of about +0.4. TO13 does have the chr9q gain, so it looks about half as large as it is. Both shifts are the same in every panel, with and without noise and denoising, because they come from the reference and not from the noise. The orange dashed line is the truth divided by the median of the truth of all tumors: it is what the data can show at best with this background, and the grey points follow it. The blue line and the grey points are not ClinCNV calls or segments. This is why a tumor background should not be used with frequent recurrent CNAs (see the [somatic manual](../somatic_CNA_analysis.md#tumor-only-calling)). Germline CNVs of the tumor are not part of the blue line.
 
 ![tumor background TO13 genome](images/noise_tumor_background_genome_TO13_T.png)
 
@@ -194,6 +194,7 @@ Tumor-only is not affected by the baseline fix. With a normal background and no 
 ```
 Rscript helper_scripts/denoise_matrix_check.R sim_noisy sim_clean tumor_normal dump/realistic   # ~40 s, tables above
 python3 helper_scripts/denoise_plots.py --dump dump/realistic --label realistic --out plots --samples TN01_T
+# tumor background: add --tumor-background (draws the truth relative to the median of all tumors)
 Rscript clinCNV.R --normal sim_noisy/tumor_normal/normal.cov --tumor sim_noisy/tumor_normal/tumor.cov \
   --pair sim_noisy/tumor_normal/pairs.txt --bafFolder sim_noisy/tumor_normal/bafs --bed sim_noisy/bed.bed \
   --out res_dn --hg38 --noPlot --denoise 1 --folderWithScript $PWD

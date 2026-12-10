@@ -89,27 +89,43 @@ def decorate(ax, ticks, borders):
     ax.tick_params(axis="x", length=0)
 
 
-def plot_genome(dump, label, sample, out, data, truth):
+def plot_genome(dump, label, sample, out, data, truth, tumor_background=False):
     names, chrom, start, _ = data["noise_free"]
     j = names.index(sample)
     gx, ticks, borders = genome_x(chrom, start)
     exp = expected_track(truth, sample, chrom, start)
+    rel = None
+    if tumor_background:
+        # the tumors are their own background: every tumor is divided by the median of all tumors,
+        # so a CNA carried by more than half of them shifts the reference of every tumor
+        allexp = np.column_stack([expected_track(truth, n, chrom, start) for n in names])
+        rel = exp - np.median(allexp, axis=1)
     fig, axes = plt.subplots(len(RUNS), 1, figsize=(11, 7.2), sharex=True, sharey=True)
     for ax, (tag, title) in zip(axes, RUNS):
         y = data[tag][3][:, j]
         noise = np.median(np.abs(np.diff(y))) / 0.6745 / np.sqrt(2)
         ax.scatter(gx, np.clip(y, -2.2, 2.2), s=1.2, color=GREY, alpha=0.35, linewidths=0, rasterized=True)
-        ax.plot(gx, exp, color=BLUE, lw=1.4, drawstyle="steps-mid")
+        ax.plot(gx, exp, color=BLUE, lw=1.4, drawstyle="steps-mid", label="truth (vs. a diploid reference)")
+        if rel is not None:
+            ax.plot(gx, rel, color=ORANGE, lw=1.1, ls="--", drawstyle="steps-mid",
+                    label="truth relative to the median of all tumors (the tumor background)")
         ax.set_ylim(-2.2, 2.2)
         ax.axhline(0, color="#cccccc", lw=0.6, zorder=0)
         ax.set_title("%s   (noise %.2f)" % (title, noise), loc="left")
         ax.set_ylabel("log2 ratio")
         decorate(ax, ticks, borders)
     axes[-1].set_xlabel("chromosome")
-    fig.suptitle("%s: log2 ratio per target (grey). Blue: the simulated CNAs (truth, expected log2 ratio); "
-                 "everything away from the blue line is noise"
-                 % sample, x=0.01, ha="left", fontsize=10, color=INK)
-    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    if rel is not None:
+        axes[0].legend(loc="upper right", fontsize=7, frameon=False, ncol=2)
+        fig.suptitle("%s: log2 ratio per target (grey). Blue: simulated CNAs (truth). Orange: truth after dividing by the "
+                     "median of all tumors,\nwhat the data can show with a tumor background (a CNA in most tumors "
+                     "shifts the reference of every tumor)"
+                     % sample, x=0.01, ha="left", fontsize=9.5, color=INK)
+    else:
+        fig.suptitle("%s: log2 ratio per target (grey). Blue: the simulated CNAs (truth, expected log2 ratio); "
+                     "everything away from the blue line is noise"
+                     % sample, x=0.01, ha="left", fontsize=10, color=INK)
+    fig.tight_layout(rect=(0, 0, 1, 0.97 if rel is None else 0.95))
     fig.savefig(os.path.join(out, "%s_genome_%s.png" % (label, sample)), dpi=110)
     plt.close(fig)
 
@@ -221,12 +237,14 @@ def main():
     ap.add_argument("--label", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--samples", default="")
+    ap.add_argument("--tumor-background", action="store_true",
+                    help="the tumors were their own background: also draw the truth relative to the tumor median")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     data = {tag: read_lfc(os.path.join(args.dump, "lfc_%s.tsv.gz" % tag)) for tag, _ in RUNS}
     truth = read_cna_truth(os.path.join(args.dump, "truth.tsv"))
     for s in [x for x in args.samples.split(",") if x]:
-        plot_genome(args.dump, args.label, s, args.out, data, truth)
+        plot_genome(args.dump, args.label, s, args.out, data, truth, args.tumor_background)
     plot_heatmap(args.label, args.out, data, truth)
     plot_signal(args.dump, args.label, args.out)
     plot_noise(args.label, args.out, data, truth)
