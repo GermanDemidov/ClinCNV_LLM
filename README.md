@@ -370,7 +370,7 @@ Defaults are in brackets. `Rscript clinCNV.R --help` prints the same list.
 
 ## Testing on simulated data
 
-[doc/simulation_testing.md](doc/simulation_testing.md) explains how to generate synthetic cohorts with a known truth and score ClinCNV against it. The current tumor-normal benchmark, including a comparison with the code before 2.0.0, is in [doc/benchmark](doc/benchmark/somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md). The weakest point is still small subclones: clones near the `--minimumClone` limit (0.15) and balanced subclonal gains are often missed.
+[doc/simulation_testing.md](doc/simulation_testing.md) explains how to generate synthetic cohorts with a known truth and score ClinCNV against it. The current tumor-normal benchmark, including a comparison with the code before 2.0.0, is in [doc/benchmark](doc/benchmark/somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md); the germline `--denoise` (robust PCA) strength sweep is in [doc/benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md](doc/benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md). The weakest point is still small subclones: clones near the `--minimumClone` limit (0.15) and balanced subclonal gains are often missed.
 
 ## Citing ClinCNV
 

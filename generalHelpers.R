@@ -1138,6 +1138,7 @@ if (!Rcpp_global) {
 
 
 remove_batch_effects <- function(mat, k = 2, pseudo_count = 0.01, preserve_exact_zeroes = TRUE, row_baselines = 0) {
+  # k is a multiplier of the default rrpca lambda (any positive real number), not a number of components
   row_baselines = row_baselines + pseudo_count
   # 1. Input Validation
   if (!requireNamespace("rsvd", quietly = TRUE)) {
@@ -1198,7 +1199,10 @@ remove_batch_effects <- function(mat, k = 2, pseudo_count = 0.01, preserve_exact
   return(denoised_mat)
 }
 
-denoise_input_matrix <- function(bed, coverage, gender, num_of_components) {
+denoise_input_matrix <- function(bed, coverage, gender, lambda_multiplier) {
+	# lambda_multiplier (--denoise): any positive real number, NOT a number of components. rrpca splits the
+	# log coverage into a low-rank part L (discarded as noise) and a sparse part S (kept); its lambda =
+	# lambda_multiplier / sqrt(max(dim)). A larger value makes S sparser, so more is removed as noise.
 	# Check if rsvd is installed; if not, install it from CRAN
 	if (!requireNamespace("rsvd", quietly = TRUE)) {
 	  message("Package 'rsvd' not found. Installing now...")
@@ -1254,7 +1258,7 @@ denoise_input_matrix <- function(bed, coverage, gender, num_of_components) {
 	  mat_main[local_mask_X, male_cols] <- mat_main[local_mask_X, male_cols] * 2
 	  
 	  # Step C: Run the heavy denoising algorithm ONCE on the massive combined matrix
-	   res_main <- remove_batch_effects(mat_main, k = num_of_components, pseudo_count = 0.01, row_baselines = row_mean)
+	   res_main <- remove_batch_effects(mat_main, k = lambda_multiplier, pseudo_count = 0.01, row_baselines = row_mean)
 	  #res_main <- remove_top_k_noise(mat_main, k = num_of_components, pseudo_count = 0.001, row_baselines = row_mean)
 
 
@@ -1280,7 +1284,7 @@ denoise_input_matrix <- function(bed, coverage, gender, num_of_components) {
 	 	 print(row_mean)
 	 row_mean = apply(mat_Y_males, 2, median)
 	 print(row_mean)
-	res_Y_males <- remove_batch_effects(mat_Y_males, k = num_of_components, pseudo_count = 0.01, row_baselines = row_mean)
+	res_Y_males <- remove_batch_effects(mat_Y_males, k = lambda_multiplier, pseudo_count = 0.01, row_baselines = row_mean)
 	res_Y[, male_cols] <- res_Y_males
 	  #res_Y_males <- remove_top_k_noise(mat_Y_males, k = num_of_components, pseudo_count = 0.001, row_baselines = row_mean)
 
