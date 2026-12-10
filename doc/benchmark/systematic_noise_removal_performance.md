@@ -8,7 +8,7 @@
 * The CNA-safe denoising keeps 95-100% of the log-ratio signal of every class of CNA, also whole chromosomes and CNAs in 80% of the tumors, and brings the noise back to the noise-free level.
 * In full runs on noisy cohorts it recovers most of the CNAs that the noise hid: on the 40-pair benchmark cohort, target sensitivity 0.924 -> 0.975 (noise-free 0.983), focal CNAs 0.84 -> 0.99. Precision is unchanged.
 * Clone structures and copy numbers do not get better with denoising; they change in a few tumors in both directions (n/1 in a clone vs. (n+1)/1 in a smaller clone). On noise-free cohorts it removes 0 or 1 component (the noise of the cohort median); the calls stay practically the same, but the clone structure changed in a few tumors (+2, -3, 0 out of 25/25/40). Use `--denoise` when the data are noisy, not by default.
-* The germline `--denoise` (robust PCA) is not used for tumors: CNAs shared by many tumors are low rank and it removes them. How it works on normal samples: [germline section](#germline-robust-pca---denoise-on-normal-samples).
+* The germline `--denoise` (robust PCA) is not used for tumors: CNAs shared by many tumors are low rank and it removes them. How it works on normal samples: [germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md](germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md).
 * Not covered: smooth genomic waves (they look like CNAs along the genome), off-target data and chrX/chrY (not denoised), real data.
 
 ## Cohorts
@@ -213,34 +213,6 @@ Right clone structure: realistic 21, 23, 17, 18; hard 20, 17, 19, 19 (same order
 
 Tumor-only is not affected by the baseline fix. With a normal background and no noise, `--denoise` found no noise component and the output is identical.
 
-## Germline robust PCA (`--denoise`) on normal samples
-
-In germline mode `--denoise` runs a robust PCA (`rsvd::rrpca`) on the normalised coverage of the whole cohort. The value scales the robust PCA's lambda: a higher value treats more of the data as low-rank noise and removes more. This is fine for normal samples because a germline CNV is rare and short, so it is not part of the low-rank structure.
-
-**Cohort.**
-- *In words.* There are 50 normal samples, each with a few short germline CNVs, simulated twice: once noise-free and once with the same kind of systematic noise as the noisy tumor cohorts above (a few lab effects that hit each sample to its own degree). The noise doubles the scatter of the log ratios.
-- *Technical.* `simulate_cohorts.py --cohorts germline --n 50 --seed 11`, with `--germline-noise-factors 3` for the noisy copy.
-  - The noise is three per-target profiles with sd 0.1 and a N(0, 1) weight per sample, the same model as `--somatic-noise-factors`.
-  - There are 29,099 targets and 137 autosomal germline CNVs: 63 deletions 1/0, 27 homozygous deletions 0/0 and 47 duplications 2/1, each 4-30 targets long.
-  - The median per-sample MAD of the log2 ratio against the cohort median is 0.13 noise-free and 0.27 noisy.
-  - ClinCNV germline defaults, `--noPlot`, 4 threads, 15-25 s per run.
-
-| | CNVs found | deletions 1/0 | homozygous deletions 0/0 | duplications 2/1 | false calls | target sens. / prec. |
-|---|---|---|---|---|---|---|
-| noise-free | 137/137 | 63/63 | 27/27 | 47/47 | 0 | 1.000 / 1.000 |
-| noise-free, `--denoise 1` | 137/137 | 63/63 | 27/27 | 47/47 | 0 | 1.000 / 1.000 |
-| noisy | 131/137 | 60/63 | 27/27 | 44/47 | 1 | 0.966 / 0.980 |
-| noisy, `--denoise 1` | 132/137 | 60/63 | 27/27 | 45/47 | 0 | 0.985 / 0.998 |
-| noisy, `--denoise 2` | 96/137 | 56/63 | 27/27 | 13/47 | 0 | 0.712 / 1.000 |
-
-**Results.**
-- `--denoise 1` changes nothing on noise-free data.
-- On noisy data, `--denoise 1` gives back most of the targets that the noise cost (sensitivity 0.966 -> 0.985) and removes the false call. One more CNV is found.
-- `--denoise 2` is too strong: it removes real signal, mostly the duplications (44 -> 13 found).
-- Use 1 for noisy cohorts. Larger values are risky.
-- These germline CNVs are short and change whole copies, so the noise costs little here. Shorter or mosaic CNVs would gain more from denoising.
-- In germline mode the noise levels of the regions and samples are estimated before the denoising, so the calls still use the noise level of the raw data. The tumor modes re-estimate them, and germline could do the same.
-
 ## What denoising does not fix
 
 * Clone structures and copy numbers of detected CNAs. The changes are mostly n/1 in a clone against (n+1)/1 in a smaller clone, which give nearly the same coverage and BAF and flip in both directions when the input changes slightly (see the `--penaltyUnusualCN` notes in [the main benchmark](somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md)). In the hard cohort the recurrent focal CNAs are found much more often with denoising (0.72 -> 0.95) but their copy number is right less often (0.95 -> 0.88).
@@ -253,8 +225,6 @@ In germline mode `--denoise` runs a robust PCA (`rsvd::rrpca`) on the normalised
 Rscript helper_scripts/denoise_matrix_check.R sim_noisy sim_clean tumor_normal dump/realistic   # ~40 s, tables above
 python3 helper_scripts/denoise_plots.py --dump dump/realistic --label realistic --out plots --samples TN01_T
 python3 helper_scripts/cohort_overview.py --sim sim_clean --res res_clean --label cohort_realistic --label-text "realistic cohort" --out doc/benchmark/images   # frequency profile + example tumor
-python3 helper_scripts/simulate_cohorts.py --out gsim_noisy --cohorts germline --n 50 --seed 11 --germline-noise-factors 3   # germline section; noise-free: without the last option
-Rscript clinCNV.R --normal gsim_noisy/germline/normal.cov --bed gsim_noisy/bed.bed --out res_g_dn1 --hg38 --noPlot --denoise 1 --folderWithScript $PWD
 Rscript clinCNV.R --normal sim_noisy/tumor_normal/normal.cov --tumor sim_noisy/tumor_normal/tumor.cov \
   --pair sim_noisy/tumor_normal/pairs.txt --bafFolder sim_noisy/tumor_normal/bafs --bed sim_noisy/bed.bed \
   --out res_dn --hg38 --noPlot --denoise 1 --folderWithScript $PWD
