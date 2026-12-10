@@ -204,7 +204,7 @@ option_list = list(
               help="Remove less GC extreme regions, useful for panels, almost does not effect for genomes"),
 
   make_option("--denoise", type="double", default=0, 
-              help="germline: strength of the robust PCA noise removal (lambda multiplier, higher = more removed); tumor-normal and tumor-only: any value > 0 turns on CNA-safe denoising, the number of noise components is chosen from the data. 0 = off [default %default]"),  
+              help="germline: strength of the robust PCA noise removal after GC/length normalisation, any positive number (a lambda multiplier, not a number of components; higher = more removed, 1 recommended, >1 shrinks real CNVs); tumor-normal and tumor-only: any value > 0 turns on CNA-safe denoising, the number of noise components is chosen from the data. 0 = off [default %default]"),  
   
   make_option(c("-d","--debug"), action="store_true", default=FALSE, help="Print debugging information while running.")
 ); 

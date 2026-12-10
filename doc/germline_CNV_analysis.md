@@ -42,6 +42,22 @@ In the end you will have a command line like:
 
 To re-call samples that already have an output folder, add `--reanalyseCohort`; otherwise they are skipped. `--normalSample SampleID` calls one sample only (all samples are still used to estimate the parameters).
 
+## Removing systematic noise (`--denoise`)
+
+Coverage is first corrected for known effects: GC content and, if the targets differ much in length, target length. This supervised normalisation always runs. Systematic noise that has no known cause (capture batches, library quality and similar lab effects) can then be removed with `--denoise`. This step is optional, experimental and off by default.
+
+With `--denoise`, ClinCNV runs a robust PCA (`rsvd::rrpca`) on the GC- and length-normalised log coverage of all samples of a cluster. The robust PCA splits the matrix into two parts:
+- a low-rank part: patterns shared by many samples, which are thrown away as noise;
+- a sparse part: what is particular to a sample and a region, such as a germline CNV, which is kept.
+
+The value is **not a number of principal components**. It is any positive real number, which multiplies the robust PCA's sparsity parameter (lambda = value / sqrt(max(number of regions, number of samples))). A larger value makes the kept part sparser, so more is removed as noise. After denoising, the noise level of every region and sample is estimated again from the denoised data, so CNVs that the noise was hiding can be called.
+
+- **0.5-1** (use 1): removes systematic noise and changes nothing on clean data.
+- **Below about 0.3**: does nothing.
+- **Above 1**: removes real signal too. Duplications go first, because the sparse part is shrunk, and from about 1.5 on everything outside CNVs is set to the baseline. ClinCNV then prints a warning and keeps the noise levels of the raw data.
+
+Use it with a cohort of at least a few tens of samples. Do not use it to remove CNVs that are frequent in the cohort (polymorphic CNVs); they are low rank and can be removed. Benchmark on simulated cohorts: [benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md](benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md). Tumor modes use a different, CNA-safe denoising, see the [somatic manual](somatic_CNA_analysis.md#denoising---denoise).
+
 ## WGS
 
 For high-coverage (>10X) WGS you should pay special attention to step 6 (may be put the maximum number of expected CNVs equal to 100.000 if you run your dataset for the first time and don't know what to expect). 

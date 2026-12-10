@@ -341,7 +341,7 @@ Defaults are in brackets. `Rscript clinCNV.R --help` prints the same list.
 | `--sex` | Override the sex of the sample given with `--normalSample`. |
 | `--par` | chrX pseudoautosomal regions, e.g. `chrX:60001-2699520;chrX:154931044-155260560` [NO]. |
 | `--panelGC` | Remove regions with more extreme GC content; useful for panels. |
-| `--denoise` | Removal of systematic noise, 0 = off [0]. Experimental. Germline: strength of the robust PCA (a lambda multiplier, higher removes more). Tumor-normal and tumor-only: any value > 0 turns on a CNA-safe version that chooses the number of noise components itself, see [somatic manual](doc/somatic_CNA_analysis.md#denoising---denoise). |
+| `--denoise` | Removal of systematic noise, 0 = off [0]. Experimental. Germline: strength of the robust PCA after GC and length normalisation: any positive number (not a number of components), multiplying its lambda; higher removes more, 1 is recommended, above 1 real CNVs shrink, see [germline manual](doc/germline_CNV_analysis.md#removing-systematic-noise---denoise). Tumor-normal and tumor-only: any value > 0 turns on a CNA-safe version that chooses the number of noise components itself, see [somatic manual](doc/somatic_CNA_analysis.md#denoising---denoise). |
 
 **Somatic (tumor-normal and tumor-only)**
 
