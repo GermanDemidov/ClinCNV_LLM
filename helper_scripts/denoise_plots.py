@@ -2,7 +2,7 @@
 """Genome-wide plots for the --denoise report, from the dump of denoise_matrix_check.R.
 
 Usage:
-  python3 helper_scripts/denoise_plots.py --dump dump/hard --label hard --out doc/benchmark/noise \
+  python3 helper_scripts/denoise_plots.py --dump dump/hard --label noise_hard --out doc/benchmark/images \
       --samples TN03_T,TN10_T
 
 Writes into --out:

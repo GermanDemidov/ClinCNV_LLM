@@ -79,7 +79,7 @@ All of these use their own random streams, so without them a cohort is unchanged
 
 ## Results on seed 1 (2026-12-09, 29,099 targets)
 
-These numbers were measured before the BAF likelihood fix for balanced states and the retuned somatic defaults of version 2.0.0. With those, tumor-normal target precision on the same cohort is 0.993 (see the off-target section of [benchmark/findings.md](benchmark/findings.md)); the current tumor-normal benchmark is in [benchmark](benchmark/README.md).
+These numbers were measured before the BAF likelihood fix for balanced states and the retuned somatic defaults of version 2.0.0. With those, tumor-normal target precision on the same cohort is 0.993 (see the off-target section of [benchmark/findings_notes_inserted_into_somatic_benchmark_40_simulated_tumors.md](benchmark/findings_notes_inserted_into_somatic_benchmark_40_simulated_tumors.md)); the current tumor-normal benchmark is in [benchmark](benchmark/somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md).
 
 | cohort | events found | CN correct | target precision | clonality MAE |
 |---|---|---|---|---|
@@ -148,13 +148,13 @@ With the threshold of 20, 8 of 9 WGD tumors and none of the 13 diploid tumors ar
 `helper_scripts/benchmark_report.py` writes a markdown report with plots for a
 tumor-normal run: truth-vs-inferred purity and clonality, clone structure per
 sample, and IGV-like whole-genome views of the worst samples. The current one
-is in [`doc/benchmark/`](benchmark/README.md). It was made with:
+is in [`doc/benchmark/`](benchmark/somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md). It was made with:
 
 ```
 python3 helper_scripts/simulate_cohorts.py --out sim40 --cohorts tumor_normal --n 40 --targets 60000 --max-clones 3 --seed 2
 Rscript clinCNV.R --normal sim40/tumor_normal/normal.cov --tumor sim40/tumor_normal/tumor.cov \
   --pair sim40/tumor_normal/pairs.txt --bafFolder sim40/tumor_normal/bafs --bed sim40/bed.bed --out res40 --hg38 --folderWithScript $PWD
-python3 helper_scripts/benchmark_report.py --sim sim40 --res res40 --out doc/benchmark --notes doc/benchmark/findings.md \
+python3 helper_scripts/benchmark_report.py --sim sim40 --res res40 --out doc/benchmark --notes doc/benchmark/findings_notes_inserted_into_somatic_benchmark_40_simulated_tumors.md \
   --baseline res40_earliest --baseline-label "earliest version" --label "current version" \
   --tumor-only "res40_to=tumor-only, normal background" --tumor-only "res40_tt=tumor-only, tumor background"
 ```
@@ -174,7 +174,7 @@ same BAF folder, `--out res40_tt`).
 
 `--baseline` adds a side-by-side table and plot for another ClinCNV version run on the
 same data; `res40_earliest` is commit `27cb0dd` (the code when this repository was
-created) with two R 4.x crash fixes, see `doc/benchmark/findings.md`. That version
+created) with two R 4.x crash fixes, see `doc/benchmark/findings_notes_inserted_into_somatic_benchmark_40_simulated_tumors.md`. That version
 takes ~12 min per pair, and the original skips a pair whose output folder already
 exists, so delete half-finished folders before re-running.
 
