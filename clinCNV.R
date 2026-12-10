@@ -861,8 +861,27 @@ if (framework == "germline") {
 		somaticDenoiseLine = paste0("##denoising (autosomes, on-target): ", denoised$components, " noise component(s) removed")
 		rm(denoised)
 	} else if (opt$denoise > 0) {
+		# germline: robust PCA (rsvd::rrpca) on the GC- and length-normalised coverage; --denoise is a
+		# multiplier of its lambda (any positive number, larger = more removed), not a number of components
 		print("You requested denoising of your data.")
 		coverage.normalised = sqrt(denoise_input_matrix(bedFile, coverage.normalised ^ 2, genderOfSamples, opt$denoise))
+		# re-estimate the region and sample noise levels on the denoised data, as in tumor-only mode
+		# (otherwise the calls would still use the noise level of the raw data), re-centre the regions
+		denoisedScale = suppressWarnings(calculateLocationAndScale(bedFile, coverage.normalised, genderOfSamples, autosomes))
+		coverage.normalised = sweep(coverage.normalised, 1, denoisedScale[[1]][,1] + 10**-40, FUN="/")
+		# a very strong --denoise (about 1.5 and more) sets everything outside CNVs to exactly the baseline:
+		# the noise level is then 0 and can not be used. Keep the raw noise levels where that happens.
+		newSampleSds = denoisedScale[[2]]; newRegionSds = denoisedScale[[1]][,2]
+		badSamples = !is.finite(newSampleSds) | newSampleSds <= 0
+		badRegions = !is.finite(newRegionSds) | newRegionSds <= 0
+		if (any(badSamples) | any(badRegions)) {
+			print(paste0("WARNING: --denoise ", opt$denoise, " removed all variation in ", sum(badSamples), " samples and ", sum(badRegions), " regions; the noise levels of the raw data are kept there. Values above 1 also shrink real CNVs, consider --denoise 1 or lower."))
+		}
+		newSampleSds[badSamples] = mediansAndSds[[2]][badSamples]
+		newRegionSds[badRegions] = mediansAndSds[[1]][badRegions,2]
+		mediansAndSds[[1]][,2] = newRegionSds
+		mediansAndSds[[2]] = newSampleSds
+		rm(denoisedScale, newSampleSds, newRegionSds, badSamples, badRegions)
 	}
     
     gc()
