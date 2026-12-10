@@ -33,11 +33,13 @@ python3 helper_scripts/simulate_cohorts.py --out sim_noisy --n 25 --seed 5 --coh
 
 ## Genome-wide view
 
-The hard cohort, tumor TN13 (10 recurrent arm/chromosome and focal CNAs). Grey: log2 tumor/normal ratio per target, blue: the expected value of the true CNAs. The noise doubles the scatter; robust PCA removes it but also flattens the recurrent CNAs (chr2q gain, chr11 and chr13 losses: grey points at 0 under a blue step); the CNA-safe denoising removes the noise and leaves every CNA where it was.
+**What is noise and what is a CNA in these plots.** Every simulated tumor carries CNAs: arm-level, whole-chromosome, recurrent and focal gains and losses. They are in the truth, in the noise-free data and in the noisy data alike, so a whole chromosome or arm that goes up or down is a simulated CNA, never noise. The simulated systematic noise is something else: three per-target profiles drawn independently for each target (sd 0.1), with a random weight per sample, plus one profile shared by all tumors. It changes from one target to the next and has no smooth or arm-level component; in particular it contains no genomic waves, which this denoising does not remove (the running median keeps everything smooth as signal). In the genome plots the blue line is the truth, so everything away from it is noise. The heatmaps show the truth as the first panel and the simulated noise on its own (noisy minus noise-free).
+
+The hard cohort, tumor TN13 (10 recurrent arm/chromosome and focal CNAs). Grey: log2 tumor/normal ratio per target, blue: the expected value of the simulated CNAs (the truth). The noise doubles the scatter; robust PCA removes it but also flattens the recurrent CNAs (chr2q gain, chr11 and chr13 losses: grey points at 0 under a blue step); the CNA-safe denoising removes the noise and leaves every CNA where it was.
 
 ![hard TN13 genome](noise/hard_genome_TN13_T.png)
 
-All 25 tumors of the hard cohort in 2 Mb bins. Second panel: what the CNA-safe denoising removed (noisy minus denoised). It is target-level noise without any CNA structure; the denoised panel looks like the noise-free one.
+All 25 tumors of the hard cohort in 2 Mb bins. Panel 1 is the truth: every red or blue block there is a simulated CNA, and the same blocks are in the data with noise (2) and without noise (6). Panel 3 is the simulated noise alone (noisy minus noise-free; it also contains the random read-count noise, which nothing removes), panel 4 what the CNA-safe denoising removed (noisy minus denoised). Neither has CNA structure, and the denoised data (5) look like the noise-free data (6).
 
 ![hard heatmap](noise/hard_heatmap.png)
 
@@ -55,7 +57,7 @@ The benchmark cohort (`sim40`, CNAs at random, no recurrent ones), tumor TN07:
 
 ![sim40 signal](noise/sim40_signal.png)
 
-Tumor-only with a tumor background (no normals, the 25 tumors are their own background), tumor TO13. The recurrent chr9 gain is partly absorbed by the background median in every version (the reason a tumor background should not be used with frequent recurrent CNAs, see the [somatic manual](../somatic_CNA_analysis.md#tumor-only-calling)); germline CNVs of the tumor are not part of the blue line.
+Tumor-only with a tumor background (no normals, the 25 tumors are their own background), tumor TO13, and all 25 tumors as a heatmap (panels as above; TO12, for example, has simulated gains of chr6, chr13q and chr20p, visible in the truth panel). The recurrent chr9 gain is partly absorbed by the background median in every version (the reason a tumor background should not be used with frequent recurrent CNAs, see the [somatic manual](../somatic_CNA_analysis.md#tumor-only-calling)); germline CNVs of the tumor are not part of the blue line.
 
 ![tumor background TO13 genome](noise/tumor_background_genome_TO13_T.png)
 
