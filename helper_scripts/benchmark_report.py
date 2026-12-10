@@ -374,7 +374,16 @@ def plot_igv(sim, bed, genome, r, cov, path):
     nbc, nbp, nbf = read_baf(os.path.join(sim, "tumor_normal", "bafs", r["pair"] + ".tsv"))
     het = (nbf > 0.3) & (nbf < 0.7)
     bx = np.array([genome.pos(c, p) for c, p in zip(bc[het], bp[het])])
+    title = "%s (%s)  true clones %s  inferred %s  sens %.2f prec %.2f" % (
+        r["name"], r["sex"], "/".join("%.2f" % f for f in r["true_f"]),
+        "/".join("%.3g" % f for f in r["inferred"]), r["sens"], r["prec"])
+    draw_whole_tumor(genome, x[auto], ratio[auto], bx, bf[het], r["truth"], r["calls"], title, path)
 
+
+def draw_whole_tumor(genome, x, ratio, bx, baf, truth, calls, title, path,
+                     ratio_label="log2 T/N", baf_label="tumor BAF\n(het in N)", clon_key="tumor_clonality"):
+    """Whole-tumor view: log2 ratio with truth (blue) and calls (red), BAF, truth and calls coloured
+    by clonality. truth: rows of truth_cnvs.tsv; calls: rows of a ClinCNV result (CN_change and clon_key)."""
     # the clonality colour bar gets its own row at the bottom, so all genome panels keep the same x range
     fig = plt.figure(figsize=(14, 7.0))
     gs = fig.add_gridspec(5, 1, height_ratios=[3, 2, 0.6, 0.6, 0.25], hspace=0.12,
@@ -383,28 +392,28 @@ def plot_igv(sim, bed, genome, r, cov, path):
     axes += [fig.add_subplot(gs[i], sharex=axes[0]) for i in range(1, 4)]
     cax = fig.add_subplot(gs[4])
     ax = axes[0]
-    ax.scatter(x[auto], ratio[auto], s=0.4, color="#777", alpha=0.5, rasterized=True)
-    for tr in r["truth"]:
+    ax.scatter(x, ratio, s=0.4, color="#777", alpha=0.5, rasterized=True)
+    for tr in truth:
         f, cn = float(tr["cell_fraction"]), int(tr["total_cn"])
         y = np.log2(max((1 - f) * 2 + f * cn, 0.05) / 2)
         ax.plot([genome.pos(tr["chr"], int(tr["start"])), genome.pos(tr["chr"], int(tr["end"]))], [y, y],
                 color="#1f77b4", lw=3, solid_capstyle="butt")
-    for c in r["calls"]:
+    for c in calls:
         y = np.log2(max(cs.fnum(c.get("CN_change"), 2), 0.05) / 2)
         ax.plot([genome.pos(c["chr"], int(c["start"])), genome.pos(c["chr"], int(c["end"]))], [y, y],
                 color="#d62728", lw=1.2)
-    ax.set_ylim(-2.2, 2.2); ax.set_ylabel("log2 T/N")
+    ax.set_ylim(-2.2, 2.2); ax.set_ylabel(ratio_label)
     ax.plot([], [], color="#1f77b4", lw=3, label="truth"); ax.plot([], [], color="#d62728", lw=1.2, label="ClinCNV")
     ax.legend(loc="upper right", fontsize=7, ncol=2)
-    axes[1].scatter(bx, bf[het], s=0.4, color="#555", alpha=0.5, rasterized=True)
-    axes[1].set_ylim(0, 1); axes[1].set_ylabel("tumor BAF\n(het in N)")
+    axes[1].scatter(bx, baf, s=0.4, color="#555", alpha=0.5, rasterized=True)
+    axes[1].set_ylim(0, 1); axes[1].set_ylabel(baf_label)
     cmap = plt.get_cmap("plasma")
-    for tr in r["truth"]:
+    for tr in truth:
         axes[2].axvspan(genome.pos(tr["chr"], int(tr["start"])), genome.pos(tr["chr"], int(tr["end"])),
                         color=cmap(float(tr["cell_fraction"])), lw=0)
-    for c in r["calls"]:
+    for c in calls:
         axes[3].axvspan(genome.pos(c["chr"], int(c["start"])), genome.pos(c["chr"], int(c["end"])),
-                        color=cmap(cs.fnum(c.get("tumor_clonality"), 0)), lw=0)
+                        color=cmap(cs.fnum(c.get(clon_key), 0)), lw=0)
     axes[2].set_ylabel("truth", rotation=0, ha="right", va="center", fontsize=8)
     axes[3].set_ylabel("calls", rotation=0, ha="right", va="center", fontsize=8)
     for a in axes[2:]:
@@ -421,9 +430,7 @@ def plot_igv(sim, bed, genome, r, cov, path):
     cax.set_position([cax.get_position().x0 + 0.3 * cax.get_position().width, cax.get_position().y0 - 0.03,
                       0.4 * cax.get_position().width, cax.get_position().height])
     fig.colorbar(sm, cax=cax, orientation="horizontal", label="clonality (truth and calls)")
-    fig.suptitle("%s (%s)  true clones %s  inferred %s  sens %.2f prec %.2f" % (
-        r["name"], r["sex"], "/".join("%.2f" % f for f in r["true_f"]),
-        "/".join("%.3g" % f for f in r["inferred"]), r["sens"], r["prec"]), fontsize=10)
+    fig.suptitle(title, fontsize=10)
     fig.savefig(path, dpi=100); plt.close(fig)
 
 

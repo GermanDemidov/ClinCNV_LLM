@@ -19,12 +19,28 @@ Each cohort below is simulated twice with the same seed, once noise-free and onc
 - *Technical.* `simulate_cohorts.py --cohorts tumor_normal --n 40 --targets 60000 --max-clones 3 --seed 2`. It has 58,198 targets and 917 somatic CNAs. Purity is 0.42-0.94. 18 tumors have 1 clone, 11 have 2 and 11 have 3. The `--denoise` runs add `--offtarget-bin 0`, which leaves the on-target data unchanged.
 - **`sim40n`** is the same 40 tumors with the systematic noise of a noisy cohort (see below).
 
+How often each region is altered in this cohort (from the truth; a subclonal CNA counts too, copy-neutral LOH 2/0 counts as neither):
+
+![cohort_sim40 CNA frequency](images/cohort_sim40_cna_frequency.png)
+
+A representative tumor, TN07 (share of the genome with a gain or loss 6%, cohort median 6%; tumor-normal, current version). Top: log2 ratio per target (grey), truth (blue) and ClinCNV calls (red). Then the tumor BAF, and the truth and the calls coloured by clonality.
+
+![cohort_sim40 example](images/cohort_sim40_example_TN07_T.png)
+
 **Realistic (25 tumor-normal pairs).**
 - *In words.* This cohort is closer to a real cancer cohort. Besides the random CNAs of `sim40`, every tumor gains or loses a few whole chromosome arms or whole chromosomes. Four of these arm or chromosome events come back at the same place in about half of the tumors, like the typical arm changes of a cancer type. About a quarter of each tumor's genome is altered.
 - *Technical.* `--cohorts tumor_normal --n 25 --seed 5 --arm-cnas 3 --recurrent-arms 4 --recurrent-freq 0.5`, with the default 30,000 targets (29,099) and up to 2 clones.
   - Random arm events: 3 per tumor. Each is a whole arm, or in half of the cases a whole chromosome. States are 1/0, 2/1, 2/0, 2/2 or 3/1; 30% are in a random clone, the rest are clonal.
   - Recurrent events: 4 regions per cohort, each a whole arm (whole chromosome in 30%), alternately a 2/1 gain and a 1/0 loss. They are clonal, and each tumor carries each one with probability 0.5.
   - Purity is 0.43-0.94. 10 tumors have 1 clone and 15 have 2. The altered fraction of the genome is a median of 23% (14-32%).
+
+How often each region is altered in this cohort (from the truth; a subclonal CNA counts too, copy-neutral LOH 2/0 counts as neither):
+
+![cohort_realistic CNA frequency](images/cohort_realistic_cna_frequency.png)
+
+A representative tumor, TN06 (share of the genome with a gain or loss 18%, cohort median 19%; tumor-normal, current version, noise-free). Top: log2 ratio per target (grey), truth (blue) and ClinCNV calls (red). Then the tumor BAF, and the truth and the calls coloured by clonality.
+
+![cohort_realistic example](images/cohort_realistic_example_TN06_T.png)
 
 **Hard (25 tumor-normal pairs).**
 - *In words.* This is a stress test with very aneuploid tumors. The recurrent arm and chromosome events are in about 80% of the tumors. There are also four focal events at the same place in about 80% of the tumors: two high amplifications and two homozygous deletions. The altered fraction of the genome has a median of 29%, up to 41%. The cohort is hard for everything that learns from the cohort what "normal" looks like (denoising, a tumor background) and for finding the diploid baseline.
@@ -33,9 +49,25 @@ Each cohort below is simulated twice with the same seed, once noise-free and onc
   - Purity is 0.40-0.91. 8 tumors have 1 clone and 17 have 2.
   - In the simulated cohort, the recurrent events are chr2q and chr8q gains (2/1), chr11 and chr13q losses (1/0), 7/1 amplifications on chr12 and chr17, and 0/0 deletions on chr13 and chr15.
 
+How often each region is altered in this cohort (from the truth; a subclonal CNA counts too, copy-neutral LOH 2/0 counts as neither):
+
+![cohort_hard CNA frequency](images/cohort_hard_cna_frequency.png)
+
+A representative tumor, TN03 (share of the genome with a gain or loss 25%, cohort median 25%; tumor-normal, current version, noise-free). Top: log2 ratio per target (grey), truth (blue) and ClinCNV calls (red). Then the tumor BAF, and the truth and the calls coloured by clonality.
+
+![cohort_hard example](images/cohort_hard_example_TN03_T.png)
+
 **Tumor-only cohort (25 tumors, 25 normals).**
 - *In words.* These tumors are like the realistic ones, for testing `--onlyTumor`. They are called against the 25 normals (normal background) or against themselves (tumor background).
 - *Technical.* The options are the realistic ones with `--cohorts tumor_only`. The cohort is simulated alone, so its noise-free and noisy versions share the CNAs. Purity is 0.40-0.94. 11 tumors have 1 clone and 14 have 2. The altered fraction of the genome is a median of 20% (10-32%).
+
+How often each region is altered in this cohort (from the truth; a subclonal CNA counts too, copy-neutral LOH 2/0 counts as neither):
+
+![cohort_tumor_only CNA frequency](images/cohort_tumor_only_cna_frequency.png)
+
+A representative tumor, TO15 (share of the genome with a gain or loss 17%, cohort median 17%; tumor-only with the normal background, current version, noise-free). Top: log2 ratio per target (grey), truth (blue) and ClinCNV calls (red). Then the tumor BAF, and the truth and the calls coloured by clonality. Tumor-only: the ratio is the tumor against the median of the normals, and the BAF panel shows all SNVs that are not homozygous in the tumor.
+
+![cohort_tumor_only example](images/cohort_tumor_only_example_TO15_T.png)
 
 **Noise-free and noisy.**
 - *In words.* A noise-free cohort has only random read-count noise plus capture differences that every sample shares; the shared part cancels when a tumor is divided by its normal or by the cohort median. A noisy cohort holds the same tumors with the same CNAs, plus systematic noise that differs between samples. Each sample is affected, to its own degree, by a few lab effects (think of capture batches or library quality), and all tumors share one more effect (as if the tumors were FFPE and the normals blood). This roughly doubles the scatter of the log ratios. The noise changes from one target to the next and has no smooth part: it contains no genomic waves.
@@ -103,7 +135,7 @@ The benchmark cohort (`sim40`, CNAs at random, no recurrent ones), tumor TN07:
 
 ![sim40 signal](images/noise_sim40_signal.png)
 
-Tumor-only with a tumor background (no normals, the 25 tumors are their own background), tumor TO13, and all 25 tumors as a heatmap (panels as above; TO12, for example, has simulated gains of chr6, chr13q and chr20p, visible in the truth panel). The recurrent chr9 gain is partly absorbed by the background median in every version (the reason a tumor background should not be used with frequent recurrent CNAs, see the [somatic manual](../somatic_CNA_analysis.md#tumor-only-calling)); germline CNVs of the tumor are not part of the blue line.
+Tumor-only with a tumor background (no normals, the 25 tumors are their own background), tumor TO13, and all 25 tumors as a heatmap (panels as above; TO12, for example, has simulated gains of chr6, chr13q and chr20p, visible in the truth panel). **Why chr1p and chr9q of TO13 do not follow the blue line.** This is not noise, and it is not a plotting error: it is what a tumor background does to recurrent CNAs. The blue line is the truth relative to 2 copies, not ClinCNV segments. In this cohort chr1p is lost in 64% of the tumors and chr9q is gained in about 60% (see the [frequency profile of the tumor-only cohort](#cohorts)). With the tumors as their own background, every tumor is divided by the median of all tumors, and where more than half of them carry the same CNA that median is a loss or a gain, not 2 copies. TO13 has no chr1p loss, so its normal chr1p looks like a gain of about +0.4. TO13 does carry the chr9q gain, so it looks only about half as large as it is. Both shifts are the same in all four panels, so they come from the reference and not from the noise or the denoising. This is why a tumor background should not be used with frequent recurrent CNAs (see the [somatic manual](../somatic_CNA_analysis.md#tumor-only-calling)). Germline CNVs of the tumor are not part of the blue line.
 
 ![tumor background TO13 genome](images/noise_tumor_background_genome_TO13_T.png)
 
@@ -194,6 +226,7 @@ Tumor-only is not affected by the baseline fix. With a normal background and no 
 ```
 Rscript helper_scripts/denoise_matrix_check.R sim_noisy sim_clean tumor_normal dump/realistic   # ~40 s, tables above
 python3 helper_scripts/denoise_plots.py --dump dump/realistic --label realistic --out plots --samples TN01_T
+python3 helper_scripts/cohort_overview.py --sim sim_clean --res res_clean --label cohort_realistic --label-text "realistic cohort" --out doc/benchmark/images   # frequency profile + example tumor
 Rscript clinCNV.R --normal sim_noisy/tumor_normal/normal.cov --tumor sim_noisy/tumor_normal/tumor.cov \
   --pair sim_noisy/tumor_normal/pairs.txt --bafFolder sim_noisy/tumor_normal/bafs --bed sim_noisy/bed.bed \
   --out res_dn --hg38 --noPlot --denoise 1 --folderWithScript $PWD
