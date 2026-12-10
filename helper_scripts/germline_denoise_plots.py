@@ -9,7 +9,8 @@ Usage:
 --check LABEL=DIR   output folder of helper_scripts/germline_denoise_check.R (repeatable)
 --genome DIR:SAMPLE sample drawn along the genome from that check folder
 --sweep TSV         results of full ClinCNV runs: cohort, denoise, target_sens, target_prec, recall_found,
-                    recall_total, found_0_0, found_1_0, found_2_1, false_calls
+                    recall_total, found_0_0, found_1_0, found_2_1,
+                    false_calls (or false_autosomal and false_xy)
 
 Writes germline_denoise_matrix.png (noise and CNV signal kept vs. --denoise), germline_denoise_cnvs_<sample>.png (zoom on its CNVs)
 and germline_denoise_calling.png (from --sweep).
@@ -131,6 +132,12 @@ def plot_genome(d, sample, out, flank=60, max_cnvs=5):
     plt.close(fig)
 
 
+def false_calls(r):
+    if "false_calls" in r:
+        return int(r["false_calls"])
+    return int(r["false_autosomal"]) + int(r["false_xy"])
+
+
 def plot_calling(path, out, labels):
     rows = read_tsv(path)
     fig, axes = plt.subplots(1, 3, figsize=(11, 3.4))
@@ -142,11 +149,11 @@ def plot_calling(path, out, labels):
         lab = labels[c]
         axes[0].plot(xs, [int(r["recall_found"]) for r in rr], "-o", ms=4, lw=2, color=col, label=lab)
         axes[1].plot(xs, [int(r["found_2_1"].split("/")[0]) for r in rr], "-o", ms=4, lw=2, color=col, label=lab)
-        axes[2].plot(xs, [int(r["false_calls"]) for r in rr], "-o", ms=4, lw=2, color=col, label=lab)
+        axes[2].plot(xs, [false_calls(r) for r in rr], "-o", ms=4, lw=2, color=col, label=lab)
     tot = int(rows[0]["recall_total"])
     axes[0].set_title("Germline CNVs found (of %d)" % tot, loc="left")
     axes[1].set_title("Duplications 2/1 found", loc="left")
-    axes[2].set_title("False calls (no true CNV)", loc="left")
+    axes[2].set_title("False calls (no true CNV, incl. chrX/Y)", loc="left")
     for ax in axes:
         ax.set_xlabel("--denoise (0 = off)")
         ax.set_xticks([0, 0.5, 1, 1.5, 2])
