@@ -52,7 +52,7 @@ With `--denoise`, ClinCNV runs a robust PCA (`rsvd::rrpca`) on the GC- and lengt
 
 The value is **not a number of principal components**. It is any positive real number, which multiplies the robust PCA's sparsity parameter (lambda = value / sqrt(max(number of regions, number of samples))). A larger value makes the kept part sparser, so more is removed as noise. After denoising, the noise level of every region and sample is estimated again from the denoised data, so CNVs that the noise was hiding can be called.
 
-- **1** (0.75-1): removes systematic noise and changes nothing on clean data. Use 1.
+- **1**: removes systematic noise and changes nothing on clean data. Use 1. (0.75 finds the same CNVs with about twice the false calls; 1.25 made no false calls in the simulations but already starts to shrink CNVs.)
 - **0.5**: removes the noise on the autosomes, but gave many false calls on chrX and chrY in noisy simulated cohorts. The cause is not known yet.
 - **Below about 0.3**: does nothing.
 - **Above 1**: removes real signal too. Duplications go first, because the sparse part is shrunk, and from about 1.5 on everything outside CNVs is set to the baseline. The noise levels are then estimated from the data denoised with strength 1, and ClinCNV prints a warning.

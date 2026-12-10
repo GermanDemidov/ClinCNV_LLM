@@ -890,7 +890,7 @@ if (framework == "germline") {
 			print(paste0("WARNING: --denoise ", opt$denoise, " left no variation in ", sum(badSamples), " samples and ", sum(badRegions), " regions; the noise levels of the raw data are kept there."))
 		}
 		if (opt$denoise > 1) {
-			print("WARNING: --denoise above 1 also shrinks real CNVs (duplications first); 0.75-1 is recommended.")
+			print("WARNING: --denoise above 1 also shrinks real CNVs (duplications first); 1 is recommended.")
 		}
 		newSampleSds[badSamples] = mediansAndSds[[2]][badSamples]
 		newRegionSds[badRegions] = mediansAndSds[[1]][badRegions,2]

@@ -1,17 +1,20 @@
 # Germline `--denoise` (robust PCA): 50 simulated normals, three noise levels, strength sweep 0-2
 
-*2026-12-10, master after PR #36.*
+*2026-12-10. Calling results with the noise levels re-estimated after denoising (PR #38); the matrix-level check does not depend on that.*
 
 **Question.** Does the germline `--denoise` remove systematic noise from normal samples without removing germline CNVs, and which value should be used?
+
+**Order of the steps.** GC and, for targets of very different length, length normalisation run first (supervised). The robust PCA runs after them on the normalised coverage. After it, the noise level of every region and sample is estimated again from the denoised data.
 
 **What the value means.** In germline mode `--denoise` takes any positive real number, not a number of components. ClinCNV runs a robust PCA (`rsvd::rrpca`, in `remove_batch_effects` in `generalHelpers.R`) on the log normalised coverage of the whole cohort. The PCA splits the data into a low-rank part, which is thrown away as noise, and a sparse part, which is kept. Its lambda is `--denoise / sqrt(max(number of targets, number of samples))`. A larger value makes the kept part sparser, so more is removed. A germline CNV is rare and short, so it lands in the sparse part, until the value is so large that the kept part is shrunk too.
 
 **Summary.**
-- **0.5-1 works.** The noise goes back to the noise-free level, and the false calls disappear: 1, 7 and 27 at the three noise levels go to 0 at every value from 0.5 to 1. Missed CNVs come back only a little: 99 -> 102 of 137 at the strongest noise.
-- **Above 1 it removes real CNVs.** Duplications go first: at 2, even the noise-free cohort keeps only 24 of 47 duplications.
-- **0.25 does nothing.** The noise and the calls are the same as without denoising.
-- **The reason for the missed CNVs is the noise level estimate.** After denoising the noise is back at the noise-free level, yet at the two stronger noise levels 26-35 CNVs stay missed. ClinCNV estimates the noise level of every region and sample before the denoising and uses those raw estimates for calling, so a CNV still has to stand out against the old noise. The tumor modes re-estimate the noise after denoising; germline does not yet.
-- This is one simulated cohort (seed 11), so differences of a few CNVs may be chance.
+- **Use `--denoise 1`.** Over three simulated cohort sets (seeds 11-13, 50 samples each), it finds every germline CNV at every noise level. At the strongest noise, CNVs found go from 348 to 451 of 451, and false calls (chrX/Y included) go from 69 to 9. On noise-free data it changes nothing.
+- **That needs the noise levels re-estimated after denoising.** Before this change, ClinCNV called against the noise levels of the raw data. Denoising then removed the false calls but found almost no hidden CNVs: 111 and 102 of 137 at noise sd 0.2 and 0.3 with `--denoise 1`, against 137 and 137 now.
+- **0.5** finds nearly all CNVs too, but makes many false calls on chrX/chrY: 33 and 72 at noise sd 0.2 and 0.3, pooled. The cause is not known yet. **0.75** finds every CNV, with about twice the false calls of 1. **0.25** does nothing.
+- **1.25** made no false calls and missed only 2 CNVs, but it already shrinks the CNVs slightly. **1.5 and 2** lose real CNVs, mostly duplications: at 2, even the noise-free cohort keeps only 24 of 47 duplications.
+- Above 1, the noise levels are estimated from the data denoised with strength 1, because a stronger denoising flattens the data (no variation is left from about 1.5 on).
+- This is simulated data with 50 samples per cohort. In a test with only 12 samples, denoising found all CNVs but raised the autosomal false calls from 11 to 25.
 
 ## Cohort
 
@@ -41,33 +44,67 @@ The five largest CNVs of sample GL26 at noise sd 0.2. Grey: log2 ratio against t
 
 ## Full ClinCNV runs
 
+32 runs per cohort set (4 noise levels x 8 values), 96 in total, run on a 16-core Mac in 8 minutes. False calls are calls that overlap no true CNV, counted separately on the autosomes and on chrX/chrY. No CNVs are simulated on chrX/chrY, so every call there is false.
+
 ![calls vs. --denoise](images/germline_denoise_calling.png)
 
-| noise | `--denoise` | CNVs found (of 137) | 1/0 (of 63) | 0/0 (of 27) | 2/1 (of 47) | false calls | target sens. / prec. |
+First cohort set (seed 11):
+
+| noise | `--denoise` | CNVs found (of 137) | 1/0 (of 63) | 0/0 (of 27) | 2/1 (of 47) | false calls, autosomes / chrX,Y | target sens. / prec. |
 |---|---|---|---|---|---|---|---|
-| none | 0 | 137 | 63 | 27 | 47 | 0 | 1.000 / 1.000 |
-| none | 1 | 137 | 63 | 27 | 47 | 0 | 1.000 / 1.000 |
-| none | 1.5 | 136 | 63 | 27 | 46 | 0 | 0.977 / 1.000 |
-| none | 2 | 113 | 62 | 27 | 24 | 0 | 0.803 / 1.000 |
-| sd 0.1 | 0 | 131 | 60 | 27 | 44 | 1 | 0.966 / 0.980 |
-| sd 0.1 | 0.5 | 132 | 60 | 27 | 45 | 0 | 0.982 / 0.994 |
-| sd 0.1 | 1 | 132 | 60 | 27 | 45 | 0 | 0.983 / 0.998 |
-| sd 0.1 | 1.5 | 119 | 59 | 27 | 33 | 0 | 0.885 / 1.000 |
-| sd 0.1 | 2 | 85 | 54 | 27 | 4 | 0 | 0.632 / 1.000 |
-| sd 0.2 | 0 | 114 | 50 | 27 | 37 | 7 | 0.875 / 0.920 |
-| sd 0.2 | 0.5 | 111 | 51 | 27 | 33 | 0 | 0.872 / 0.995 |
-| sd 0.2 | 1 | 111 | 52 | 27 | 32 | 0 | 0.879 / 0.998 |
-| sd 0.2 | 1.5 | 88 | 44 | 27 | 17 | 0 | 0.701 / 1.000 |
-| sd 0.2 | 2 | 65 | 37 | 27 | 1 | 0 | 0.516 / 1.000 |
-| sd 0.3 | 0 | 99 | 46 | 27 | 26 | 27 | 0.775 / 0.818 |
-| sd 0.3 | 0.5 | 102 | 48 | 27 | 27 | 0 | 0.797 / 0.996 |
-| sd 0.3 | 1 | 102 | 48 | 27 | 27 | 0 | 0.798 / 1.000 |
-| sd 0.3 | 1.5 | 75 | 39 | 27 | 9 | 0 | 0.593 / 1.000 |
-| sd 0.3 | 2 | 60 | 31 | 27 | 2 | 0 | 0.475 / 1.000 |
+| none | 0 | 137 | 63 | 27 | 47 | 0 / 0 | 1.000 / 1.000 |
+| none | 1 | 137 | 63 | 27 | 47 | 0 / 0 | 1.000 / 1.000 |
+| none | 2 | 113 | 62 | 27 | 24 | 0 / 0 | 0.807 / 1.000 |
+| sd 0.1 | 0 | 131 | 60 | 27 | 44 | 1 / 0 | 0.966 / 0.980 |
+| sd 0.1 | 1 | 137 | 63 | 27 | 47 | 1 / 1 | 0.997 / 0.995 |
+| sd 0.2 | 0 | 114 | 50 | 27 | 37 | 7 / 3 | 0.875 / 0.920 |
+| sd 0.2 | 0.5 | 135 | 61 | 27 | 47 | 1 / 15 | 0.981 / 0.967 |
+| sd 0.2 | 0.75 | 137 | 63 | 27 | 47 | 0 / 1 | 0.994 / 0.997 |
+| sd 0.2 | 1 | 137 | 63 | 27 | 47 | 1 / 0 | 0.994 / 0.997 |
+| sd 0.2 | 1.25 | 137 | 63 | 27 | 47 | 0 / 0 | 0.988 / 1.000 |
+| sd 0.2 | 1.5 | 134 | 63 | 27 | 44 | 0 / 0 | 0.957 / 1.000 |
+| sd 0.2 | 2 | 97 | 60 | 27 | 10 | 0 / 0 | 0.706 / 1.000 |
+| sd 0.3 | 0 | 99 | 46 | 27 | 26 | 27 / 0 | 0.775 / 0.818 |
+| sd 0.3 | 0.5 | 136 | 63 | 27 | 46 | 1 / 29 | 0.989 / 0.943 |
+| sd 0.3 | 1 | 137 | 63 | 27 | 47 | 2 / 0 | 0.996 / 0.996 |
+| sd 0.3 | 2 | 101 | 63 | 27 | 11 | 0 / 0 | 0.720 / 1.000 |
 
-The full sweep has 0.25, 0.75 and 1.25 as well. 0.25 is identical to no denoising in every cohort, 0.75 lies between 0.5 and 1, and 1.25 between 1 and 1.5 (see the plot).
+All three cohort sets pooled (seeds 11-13). One sample of seed 12 at noise sd 0.3 is dropped by ClinCNV's own quality check at every value, so that set has 451 CNVs.
 
-**Recommendation.** Use `--denoise 1` (0.5-1) for noisy germline cohorts. It removes the false calls of systematic noise and changes nothing on clean data. Values above 1 lose real CNVs. To recover the CNVs that the noise hides, ClinCNV would have to re-estimate the noise levels after denoising, as the tumor modes do.
+| noise | `--denoise` | CNVs found | false calls, autosomes / chrX,Y |
+|---|---|---|---|
+| none | 0 | 452/452 | 0 / 0 |
+| none | 1 | 452/452 | 0 / 0 |
+| none | 1.5 | 446/452 | 0 / 0 |
+| none | 2 | 387/452 | 0 / 0 |
+| sd 0.1 | 0 | 444/452 | 2 / 0 |
+| sd 0.1 | 0.5 | 451/452 | 2 / 1 |
+| sd 0.1 | 0.75 | 452/452 | 3 / 1 |
+| sd 0.1 | 1 | 452/452 | 1 / 1 |
+| sd 0.1 | 1.25 | 452/452 | 0 / 0 |
+| sd 0.1 | 2 | 372/452 | 0 / 0 |
+| sd 0.2 | 0 | 396/452 | 24 / 9 |
+| sd 0.2 | 0.5 | 449/452 | 2 / 33 |
+| sd 0.2 | 0.75 | 452/452 | 5 / 1 |
+| sd 0.2 | 1 | 452/452 | 5 / 0 |
+| sd 0.2 | 1.25 | 450/452 | 0 / 0 |
+| sd 0.2 | 2 | 359/452 | 0 / 0 |
+| sd 0.3 | 0 | 348/451 | 64 / 5 |
+| sd 0.3 | 0.5 | 449/451 | 7 / 72 |
+| sd 0.3 | 0.75 | 451/451 | 15 / 8 |
+| sd 0.3 | 1 | 451/451 | 7 / 2 |
+| sd 0.3 | 1.25 | 451/451 | 0 / 0 |
+| sd 0.3 | 1.5 | 442/451 | 0 / 0 |
+| sd 0.3 | 2 | 357/451 | 0 / 0 |
+
+0.25 is identical to no denoising in every cohort.
+
+Other checks at strength 1:
+- A cohort of 29 females and 1 male found 87 of 87 CNVs.
+- The noise sd 0.2 cohort with a strong GC bias added found 137 of 137.
+- Length normalisation was not tested: all simulated targets are 120 bp.
+
+**Recommendation.** Use `--denoise 1` for germline cohorts of a few tens of samples or more. It removes systematic noise, recovers the CNVs that the noise hid, and changes nothing on clean data. Avoid 0.5 (false chrX/chrY calls) and values above 1.25 (they shrink real CNVs).
 
 ## Reproduce
 
