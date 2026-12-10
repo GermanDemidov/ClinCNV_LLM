@@ -864,21 +864,33 @@ if (framework == "germline") {
 		# germline: robust PCA (rsvd::rrpca) on the GC- and length-normalised coverage; --denoise is a
 		# multiplier of its lambda (any positive number, larger = more removed), not a number of components
 		print("You requested denoising of your data.")
+		coverageBeforeDenoising = coverage.normalised
 		coverage.normalised = sqrt(denoise_input_matrix(bedFile, coverage.normalised ^ 2, genderOfSamples, opt$denoise))
 		# re-estimate the region and sample noise levels on the denoised data, as in tumor-only mode
 		# (otherwise the calls would still use the noise level of the raw data), re-centre the regions
-		denoisedScale = suppressWarnings(calculateLocationAndScale(bedFile, coverage.normalised, genderOfSamples, autosomes))
+		# values above 1 shrink the data towards the baseline (down to no variation at all), so the noise
+		# levels are estimated from the data denoised with strength 1 at most
+		if (opt$denoise > 1) {
+			coverageForScale = sqrt(denoise_input_matrix(bedFile, coverageBeforeDenoising ^ 2, genderOfSamples, 1))
+		} else {
+			coverageForScale = coverage.normalised
+		}
+		rm(coverageBeforeDenoising)
+		denoisedScale = suppressWarnings(calculateLocationAndScale(bedFile, coverageForScale, genderOfSamples, autosomes))
+		rm(coverageForScale)
 		# re-centre only where a median was estimated (chrY with too few males keeps median 0 there)
 		newMedians = denoisedScale[[1]][,1]
 		newMedians[!is.finite(newMedians) | newMedians <= 0] = 1
 		coverage.normalised = sweep(coverage.normalised, 1, newMedians, FUN="/")
-		# a very strong --denoise (about 1.5 and more) sets everything outside CNVs to exactly the baseline:
-		# the noise level is then 0 and can not be used. Keep the raw noise levels where that happens.
+		# if a region or sample still has no variation left, its noise level can not be used: keep the raw one
 		newSampleSds = denoisedScale[[2]]; newRegionSds = denoisedScale[[1]][,2]
 		badSamples = !is.finite(newSampleSds) | newSampleSds <= 0
 		badRegions = !is.finite(newRegionSds) | newRegionSds <= 0
 		if (any(badSamples) | any(badRegions)) {
-			print(paste0("WARNING: --denoise ", opt$denoise, " removed all variation in ", sum(badSamples), " samples and ", sum(badRegions), " regions; the noise levels of the raw data are kept there. Values above 1 also shrink real CNVs, consider --denoise 1 or lower."))
+			print(paste0("WARNING: --denoise ", opt$denoise, " left no variation in ", sum(badSamples), " samples and ", sum(badRegions), " regions; the noise levels of the raw data are kept there."))
+		}
+		if (opt$denoise > 1) {
+			print("WARNING: --denoise above 1 also shrinks real CNVs (duplications first); 0.75-1 is recommended.")
 		}
 		newSampleSds[badSamples] = mediansAndSds[[2]][badSamples]
 		newRegionSds[badRegions] = mediansAndSds[[1]][badRegions,2]

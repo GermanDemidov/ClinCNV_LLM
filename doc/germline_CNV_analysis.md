@@ -52,11 +52,12 @@ With `--denoise`, ClinCNV runs a robust PCA (`rsvd::rrpca`) on the GC- and lengt
 
 The value is **not a number of principal components**. It is any positive real number, which multiplies the robust PCA's sparsity parameter (lambda = value / sqrt(max(number of regions, number of samples))). A larger value makes the kept part sparser, so more is removed as noise. After denoising, the noise level of every region and sample is estimated again from the denoised data, so CNVs that the noise was hiding can be called.
 
-- **0.5-1** (use 1): removes systematic noise and changes nothing on clean data.
+- **1** (0.75-1): removes systematic noise and changes nothing on clean data. Use 1.
+- **0.5**: removes the noise on the autosomes, but gave many false calls on chrX and chrY in noisy simulated cohorts. The cause is not known yet.
 - **Below about 0.3**: does nothing.
-- **Above 1**: removes real signal too. Duplications go first, because the sparse part is shrunk, and from about 1.5 on everything outside CNVs is set to the baseline. ClinCNV then prints a warning and keeps the noise levels of the raw data.
+- **Above 1**: removes real signal too. Duplications go first, because the sparse part is shrunk, and from about 1.5 on everything outside CNVs is set to the baseline. The noise levels are then estimated from the data denoised with strength 1, and ClinCNV prints a warning.
 
-Use it with a cohort of at least a few tens of samples. Do not use it to remove CNVs that are frequent in the cohort (polymorphic CNVs); they are low rank and can be removed. Benchmark on simulated cohorts: [benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md](benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md). Tumor modes use a different, CNA-safe denoising, see the [somatic manual](somatic_CNA_analysis.md#denoising---denoise).
+Use it with a cohort of at least a few tens of samples: with 12 simulated samples it found more CNVs but also more false calls. Do not use it to remove CNVs that are frequent in the cohort (polymorphic CNVs); they are low rank and can be removed. Benchmark on simulated cohorts: [benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md](benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md). Tumor modes use a different, CNA-safe denoising, see the [somatic manual](somatic_CNA_analysis.md#denoising---denoise).
 
 ## WGS
 
