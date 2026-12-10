@@ -54,6 +54,8 @@ Variants below this clonality are kept only if their BAF deviation is significan
 11. If you want to call only one particular pair of samples, you need to specify their IDs:
 `--normalSample IDofNormal --tumorSample IDofTumor`
 
+The diploid baseline is the lowest cluster of coverage medians among the arms whose BAF is unchanged, but only if it lies below the median level: a balanced level above it is usually a balanced gain (2/2) in a tumor with few 1/1 arms, which explains coverage and BAF exactly as well as 1/1. `--shiftToTry 2` (or higher) and `--guideBaseline` choose another level by hand.
+
 12. In case some particular sample was called incorrectly and you see a large stretch of homozygous deletion (>10MBs), you may point `ClinCNV` to this mistake by providing a parameter guiding a diploid baseline:
 `--guideBaseline chrN:X-Y`
 where chrN:X-Y is the coordinate of this long stretch of homozygous deletion. `ClinCNV` will consider this part as diploid and re-call the sample. (Don't forget to specify samples' IDs from step 11).

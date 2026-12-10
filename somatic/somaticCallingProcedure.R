@@ -86,6 +86,13 @@ somaticCalling <- function(matrixOfLogFold) {
                   shiftOfCoverage = shiftOfCoverage[shiftToTry]
                 }
               }
+              # The BAF arms only move the baseline down (as in tumor-only mode). Above the median level the
+              # lowest allele-balanced cluster is often a balanced gain (2/2): with few 1/1 arms a 2/2 baseline
+              # explains coverage and BAF exactly as well (the same ambiguity as a whole genome duplication).
+              if (is.null(opt$guideBaseline) && !opt$WGD && shiftToTry == 1 && length(shiftOfCoverage) == 1 && shiftOfCoverage > 0) {
+                print(paste("The lowest BAF-balanced level is", round(shiftOfCoverage, 3), "above the median level; the median stays the baseline (use --guideBaseline, or --shiftToTry 2 or higher, to change it)."))
+                shiftOfCoverage = 0
+              }
               if (length(shiftOfCoverage) == 1) {
                 matrixOfLogFold[,sam_no] = matrixOfLogFold[,sam_no] - shiftOfCoverage
                 if (sampleInOfftarget)
