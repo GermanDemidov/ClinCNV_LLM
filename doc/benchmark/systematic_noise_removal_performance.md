@@ -12,16 +12,62 @@
 
 ## Cohorts
 
-All from `helper_scripts/simulate_cohorts.py`, each simulated twice with the same seed: noise-free and noisy (`--somatic-noise-factors 3 --somatic-noise-sd 0.1 --tumor-batch-sd 0.1`: three per-target noise profiles with a random weight per sample, tumors and normals, plus one profile shared by all tumors; this roughly doubles the noise of the log ratios). Off-targets off.
+Each cohort below is simulated twice with the same seed, once noise-free and once noisy, with off-targets off. For each label, a plain description comes first, then the simulator options.
 
-| cohort | pairs | seed | CNAs per tumor |
-|---|---|---|---|
-| benchmark (`sim40`, as in [the main benchmark](somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md)) | 40 | 2 | 10-30 long CNAs (2-20 Mb), 2 homozygous deletions, 2 amplifications, up to 3 clones; 60,000 targets |
-| realistic | 25 | 5 | as above (2 clones, 30,000 targets) plus 3 random arm/chromosome CNAs and 4 recurrent arm/chromosome CNAs at 50% |
-| hard | 25 | 7 | as realistic, but the 4 recurrent arm/chromosome CNAs and 4 recurrent focal CNAs (12 targets, 7/1 and 0/0) each in 80% of the tumors |
-| tumor-only | 25 + 25 normals | 5 | as realistic; background: the normals, or the 25 tumors themselves |
+**`sim40`, the benchmark cohort (40 tumor-normal pairs).**
+- *In words.* This is a set of "ordinary" tumors with matched normals. The CNAs are scattered at random, so no region is altered in more than a few tumors. Nearly half of the tumors have only a main clone; the others have one or two subclones. About 7% of each tumor's genome is altered (3-11%). There are no arm-level or recurrent events and no systematic noise. The targets are dense (one per 50 kb). The cohort tests segmentation, copy number, purity and clone inference under clean conditions.
+- *Technical.* `simulate_cohorts.py --cohorts tumor_normal --n 40 --targets 60000 --max-clones 3 --seed 2`. It has 58,198 targets and 917 somatic CNAs. Purity is 0.42-0.94. 18 tumors have 1 clone, 11 have 2 and 11 have 3. The `--denoise` runs add `--offtarget-bin 0`, which leaves the on-target data unchanged.
+- **`sim40n`** is the same 40 tumors with the systematic noise of a noisy cohort (see below).
 
-In the realistic and hard cohorts the arm and chromosome events cover 10-25% of each tumor's genome, on top of the long CNAs.
+**Realistic (25 tumor-normal pairs).**
+- *In words.* This cohort is closer to a real cancer cohort. Besides the random CNAs of `sim40`, every tumor gains or loses a few whole chromosome arms or whole chromosomes. Four of these arm or chromosome events come back at the same place in about half of the tumors, like the typical arm changes of a cancer type. About a quarter of each tumor's genome is altered.
+- *Technical.* `--cohorts tumor_normal --n 25 --seed 5 --arm-cnas 3 --recurrent-arms 4 --recurrent-freq 0.5`, with the default 30,000 targets (29,099) and up to 2 clones.
+  - Random arm events: 3 per tumor. Each is a whole arm, or in half of the cases a whole chromosome. States are 1/0, 2/1, 2/0, 2/2 or 3/1; 30% are in a random clone, the rest are clonal.
+  - Recurrent events: 4 regions per cohort, each a whole arm (whole chromosome in 30%), alternately a 2/1 gain and a 1/0 loss. They are clonal, and each tumor carries each one with probability 0.5.
+  - Purity is 0.43-0.94. 10 tumors have 1 clone and 15 have 2. The altered fraction of the genome is a median of 23% (14-32%).
+
+**Hard (25 tumor-normal pairs).**
+- *In words.* This is a stress test with very aneuploid tumors. The recurrent arm and chromosome events are in about 80% of the tumors. There are also four focal events at the same place in about 80% of the tumors: two high amplifications and two homozygous deletions. The altered fraction of the genome has a median of 29%, up to 41%. The cohort is hard for everything that learns from the cohort what "normal" looks like (denoising, a tumor background) and for finding the diploid baseline.
+- *Technical.* The options are as for realistic, but with `--seed 7 --recurrent-focal 4 --recurrent-freq 0.8`.
+  - Recurrent focal events are 12 targets long, alternately 7/1 and 0/0, and clonal.
+  - Purity is 0.40-0.91. 8 tumors have 1 clone and 17 have 2.
+  - In the simulated cohort, the recurrent events are chr2q and chr8q gains (2/1), chr11 and chr13q losses (1/0), 7/1 amplifications on chr12 and chr17, and 0/0 deletions on chr13 and chr15.
+
+**Tumor-only cohort (25 tumors, 25 normals).**
+- *In words.* These tumors are like the realistic ones, for testing `--onlyTumor`. They are called against the 25 normals (normal background) or against themselves (tumor background).
+- *Technical.* The options are the realistic ones with `--cohorts tumor_only`. The cohort is simulated alone, so its noise-free and noisy versions share the CNAs. Purity is 0.40-0.94. 11 tumors have 1 clone and 14 have 2. The altered fraction of the genome is a median of 20% (10-32%).
+
+**Noise-free and noisy.**
+- *In words.* A noise-free cohort has only random read-count noise plus capture differences that every sample shares; the shared part cancels when a tumor is divided by its normal or by the cohort median. A noisy cohort holds the same tumors with the same CNAs, plus systematic noise that differs between samples. Each sample is affected, to its own degree, by a few lab effects (think of capture batches or library quality), and all tumors share one more effect (as if the tumors were FFPE and the normals blood). This roughly doubles the scatter of the log ratios. The noise changes from one target to the next and has no smooth part: it contains no genomic waves.
+- *Technical.* `--somatic-noise-factors 3 --somatic-noise-sd 0.1 --tumor-batch-sd 0.1`.
+  - The log capture efficiency of a sample is w1 x P1 + w2 x P2 + w3 x P3, plus T for tumors.
+  - P1-P3 and T are drawn once per cohort, independently for every target, from N(0, 0.1). The weights w are drawn from N(0, 1) for every sample, tumors and normals alike.
+  - The noise uses its own random stream, so noise-free and noisy share the same seed and the same CNAs.
+  - The median per-sample Qn of the log2 ratio outside CNAs goes from about 0.19-0.20 to 0.37-0.42.
+
+**Tumor-only, normal background and tumor background.**
+- *In words.* The tumors are called without their matched normal (`--onlyTumor`), and the BAF comes from the tumor alone. Each tumor is compared with the median of a background cohort. With a *normal background*, that cohort is the simulated normals. With a *tumor background*, it is the tumors themselves and there are no normals at all. A tumor background only works when no region is altered in a large part of the tumors.
+- *Technical.* The coverage file holds the background samples and the tumors together, as `--onlyTumor` expects. With a tumor background, the tumors' own coverage file is also passed as `--normal`.
+
+### How the simulated data are made
+
+**In words.** None of these cohorts is real data. `helper_scripts/simulate_cohorts.py` builds an exome-like list of targets, gives every sample its own sequencing depth, lets some targets capture better than others in the same way in every sample, and draws read counts. Each normal carries a few short germline CNVs. Each tumor is a copy of its normal with somatic CNAs on top: most of them in the main tumor clone (its cell fraction is the purity) and, in some tumors, part of them in one or two smaller subclones. SNVs at a part of the targets give the B-allele frequencies. Because the truth is known, every call can be checked. The simulation leaves out GC and mappability effects, genomic waves and the artefacts of real tumor-normal pairs, so the absolute numbers are optimistic. What these reports are for is the comparison between versions, modes and settings on the same data.
+
+**Technical details.**
+- Targets: 120 bp, equally spaced over all chromosomes of the hg19 cytobands, with centromere bands skipped. `--targets 30000` gives 29,099 targets (about one per 100 kb), `--targets 60000` gives 58,198 (about one per 50 kb).
+- Coverage per target: Poisson(depth x efficiency x copy number / 2). The depth of a sample is uniform in 80-150. The efficiency is a per-target factor shared by all samples, so it cancels in the tumor/normal ratio.
+- BAF: one SNV in 30% of the targets. In the normal, 60% of them are heterozygous and 40% homozygous alt. Alt reads are Binomial(depth, expected allele fraction).
+- Purity is uniform in 0.4-0.95, and a tumor has 1 to `--max-clones` clones, each number equally likely:
+  - The second clone has 0.35-0.65 x purity.
+  - The third has 0.25-0.4 x purity, at least 0.15 and at least 0.1 below the second, otherwise it is dropped.
+  - With 2 clones, 40% of the long CNAs go to the subclone. With 3 clones, the split is 50/25/25%.
+- Somatic CNAs in every tumor:
+  - 10-30 long CNAs of 2-20 Mb, at random places. Their states are 1/0 and 2/1 (2/7 each), and 2/0, 3/1 and 2/2 (1/7 each).
+  - 2 homozygous deletions (0/0) and 2 high amplifications (copy number 8-12), each 10-15 targets long and clonal.
+  - A CNA in cell fraction f has the expected copy number (1 - f) x 2 + f x (major + minor).
+- Labels such as 1/0 and 2/1 are the major/minor allele copy numbers. A "clone structure" is right when the number of clones is right and every true clone has a call within 0.05 of its cell fraction.
+
+Commands:
 
 ```
 python3 helper_scripts/simulate_cohorts.py --out sim40n --cohorts tumor_normal --n 40 --targets 60000 --max-clones 3 --seed 2 \
