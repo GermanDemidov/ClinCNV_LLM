@@ -429,6 +429,9 @@ def plot_igv(sim, bed, genome, r, cov, path):
 
 # ------------------------------------------------------------- main -----
 
+NOTES_INTRO_END = "<!-- end of intro"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sim", required=True)
@@ -438,7 +441,9 @@ def main():
     ap.add_argument("--n-igv", type=int, default=6, help="number of worst samples to show")
     ap.add_argument("--report-name", default="somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md",
                     help="file name of the report in --out (images go to --out/images)")
-    ap.add_argument("--notes", help="markdown file inserted after the summary (e.g. hand-written findings)")
+    ap.add_argument("--notes", help="markdown file inserted after the result tables (e.g. hand-written findings); "
+                    "a part above a line starting with '%s' goes right after the summary line instead "
+                    "(e.g. a description of the cohorts)" % NOTES_INTRO_END)
     ap.add_argument("--baseline", help="ClinCNV --out folder of another version on the same data, for a comparison table")
     ap.add_argument("--baseline-label", default="baseline")
     ap.add_argument("--label", default="this version")
@@ -497,6 +502,13 @@ def main():
     L.append("%d tumor-normal pairs, %d targets, %d somatic CNAs. A true clone counts as found when an inferred "
              "clonality is within %.2f of it; the clone structure is right when every true clone is found and "
              "the number of inferred clones equals the true one.\n" % (len(rows), len(bed[0]), len(ev), MATCH))
+    notes_intro, notes_rest = "", ""
+    if args.notes:
+        notes_intro, _, notes_rest = open(args.notes).read().rpartition(NOTES_INTRO_END)
+        if notes_intro:
+            notes_rest = notes_rest.split("\n", 1)[1] if "\n" in notes_rest else ""
+    if notes_intro.strip():
+        L.append(notes_intro.rstrip() + "\n")
     summary = summary_metrics(rows, cx, cy)
     if base_rows is not None:
         common = {r["name"] for r in rows} & {r["name"] for r in base_rows}
@@ -527,8 +539,8 @@ def main():
     if args.noise_run:
         noise_section(L, rows, args.label, args.noise_run, args.noise_report)
 
-    if args.notes:
-        L.append(open(args.notes).read().rstrip() + "\n")
+    if notes_rest.strip():
+        L.append(notes_rest.strip() + "\n")
     if to_runs or args.noise_run or args.notes:
         L.append("## Details (%s)\n" % args.label)
     L.append("### CNAs by type\n")
