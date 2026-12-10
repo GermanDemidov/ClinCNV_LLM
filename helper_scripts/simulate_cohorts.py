@@ -448,13 +448,13 @@ def simulate_coverage(sample, depth, efficiency, rng):
 
 
 
-def noisy_somatic_coverage(normals, tumors, efficiency, depth, args, folder, stream):
+def noisy_somatic_coverage(normals, tumors, efficiency, depth, args, folder, stream, n_factors=None):
     """Coverage of a somatic cohort with systematic noise (own random stream; the
     depths still come from depth() so the call sequence of the main stream is kept).
     log efficiency of a sample = log(shared efficiency) + sum_k w_k * P_k (+ tumor profile)."""
     nrng = np.random.default_rng([args.seed, 23, stream])
     n = len(efficiency)
-    K = args.somatic_noise_factors
+    K = args.somatic_noise_factors if n_factors is None else n_factors
     profiles = [nrng.normal(0, args.somatic_noise_sd, n) for _ in range(K)]
     tumor_profile = nrng.normal(0, args.tumor_batch_sd, n) if args.tumor_batch_sd > 0 else np.zeros(n)
     rows = []
@@ -637,6 +637,9 @@ def main():
                          "each sample (tumors and normals) gets its own N(0,1) weight per profile, "
                          "systematic noise that does not cancel in tumor/normal ratios")
     ap.add_argument("--somatic-noise-sd", type=float, default=0.1)
+    ap.add_argument("--germline-noise-factors", type=int, default=0,
+                    help="germline cohort: the same systematic noise as --somatic-noise-factors (K per-target "
+                         "profiles, sd --somatic-noise-sd, a N(0,1) weight per sample); not with --batches/--outliers")
     ap.add_argument("--tumor-batch-sd", type=float, default=0.0,
                     help="somatic cohorts: one per-target log-efficiency profile shared by all tumors "
                          "(e.g. FFPE vs blood), sd of that profile")
@@ -690,7 +693,11 @@ def main():
         d = os.path.join(args.out, "germline")
         os.makedirs(d, exist_ok=True)
         samples = [new_germline("GL%02d" % i, chroms, chrom_idx, rng) for i in range(1, args.n + 1)]
-        if args.batches <= 1 and args.outliers == 0:
+        if args.germline_noise_factors > 0:
+            # same model as the somatic noise (sd --somatic-noise-sd), own random stream
+            covs, _ = noisy_somatic_coverage(samples, [], efficiency, depth, args, d, 2,
+                                             n_factors=args.germline_noise_factors)
+        elif args.batches <= 1 and args.outliers == 0:
             covs = [simulate_coverage(s, depth(), efficiency, rng) for s in samples]
         else:
             samples, covs = batched_germline(samples, chroms, chrom_idx, efficiency, depth, rng, args, d)
