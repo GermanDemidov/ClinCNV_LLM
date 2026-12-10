@@ -13,6 +13,14 @@ The labels used in this report: for each, a plain description comes first, then 
 - *Technical.* `simulate_cohorts.py --cohorts tumor_normal --n 40 --targets 60000 --max-clones 3 --seed 2`. It has 58,198 targets and 917 somatic CNAs. Purity is 0.42-0.94. 18 tumors have 1 clone, 11 have 2 and 11 have 3. The `--denoise` runs add `--offtarget-bin 0`, which leaves the on-target data unchanged.
 - **`sim40n`** is the same 40 tumors with the systematic noise of a noisy cohort (see below).
 
+How often each region is altered in this cohort (from the truth; a subclonal CNA counts too, copy-neutral LOH 2/0 counts as neither):
+
+![cohort_sim40 CNA frequency](images/cohort_sim40_cna_frequency.png)
+
+A representative tumor, TN07 (share of the genome with a gain or loss 6%, cohort median 6%; tumor-normal, current version). Top: log2 ratio per target (grey), truth (blue) and ClinCNV calls (red). Then the tumor BAF, and the truth and the calls coloured by clonality.
+
+![cohort_sim40 example](images/cohort_sim40_example_TN07_T.png)
+
 **Noise-free and noisy.**
 - *In words.* A noise-free cohort has only random read-count noise plus capture differences that every sample shares; the shared part cancels when a tumor is divided by its normal or by the cohort median. A noisy cohort holds the same tumors with the same CNAs, plus systematic noise that differs between samples. Each sample is affected, to its own degree, by a few lab effects (think of capture batches or library quality), and all tumors share one more effect (as if the tumors were FFPE and the normals blood). This roughly doubles the scatter of the log ratios. The noise changes from one target to the next and has no smooth part: it contains no genomic waves.
 - *Technical.* `--somatic-noise-factors 3 --somatic-noise-sd 0.1 --tumor-batch-sd 0.1`.
