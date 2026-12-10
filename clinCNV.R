@@ -868,7 +868,10 @@ if (framework == "germline") {
 		# re-estimate the region and sample noise levels on the denoised data, as in tumor-only mode
 		# (otherwise the calls would still use the noise level of the raw data), re-centre the regions
 		denoisedScale = suppressWarnings(calculateLocationAndScale(bedFile, coverage.normalised, genderOfSamples, autosomes))
-		coverage.normalised = sweep(coverage.normalised, 1, denoisedScale[[1]][,1] + 10**-40, FUN="/")
+		# re-centre only where a median was estimated (chrY with too few males keeps median 0 there)
+		newMedians = denoisedScale[[1]][,1]
+		newMedians[!is.finite(newMedians) | newMedians <= 0] = 1
+		coverage.normalised = sweep(coverage.normalised, 1, newMedians, FUN="/")
 		# a very strong --denoise (about 1.5 and more) sets everything outside CNVs to exactly the baseline:
 		# the noise level is then 0 and can not be used. Keep the raw noise levels where that happens.
 		newSampleSds = denoisedScale[[2]]; newRegionSds = denoisedScale[[1]][,2]
@@ -881,7 +884,7 @@ if (framework == "germline") {
 		newRegionSds[badRegions] = mediansAndSds[[1]][badRegions,2]
 		mediansAndSds[[1]][,2] = newRegionSds
 		mediansAndSds[[2]] = newSampleSds
-		rm(denoisedScale, newSampleSds, newRegionSds, badSamples, badRegions)
+		rm(denoisedScale, newMedians, newSampleSds, newRegionSds, badSamples, badRegions)
 	}
     
     gc()
