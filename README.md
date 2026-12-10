@@ -37,7 +37,7 @@ Detailed manuals are in the [`doc`](doc) folder. Read them in this order: [insta
 
 **Somatic accuracy**
 
-On 40 simulated tumor-normal pairs with up to 3 clones (see [doc/benchmark](doc/benchmark/README.md)), 2.0.0 versus the code as it was before these changes:
+On 40 simulated tumor-normal pairs with up to 3 clones (see [doc/benchmark](doc/benchmark/somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md)), 2.0.0 versus the code as it was before these changes:
 
 | | 1.x | 2.0.0 |
 |---|---|---|
@@ -55,7 +55,7 @@ The fixes behind these numbers:
 - New `--minimumClone` (default 0.15): clones smaller than this cell fraction are removed from the model. `--minimumPurity` (default 20%) now applies to the main clone only. Both accept a fraction (`0.2`) or a percent (`20`).
 - Clonal-structure defaults were retuned on simulated data: `--clonePenalty` 300 -> 100, `--penaltyHigherCopyOneSegment` 0.01 -> 0.003, `--clonalityForChecking` 0.4 -> 0.3.
 - New `--penaltyUnusualCN` (default 100): a prior against states such as 3/2 or 3/3, which the model used to explain a missing middle clone. On 40 simulated pairs: 32 instead of 31 right clone structures, copy number correct 95.5% -> 96.3%, no such states called any more (14 before).
-- Baseline arms: very aneuploid tumors (many BAF-clean arms) could get a loss as their diploid baseline, because the BAF filter on the baseline arms was dropped whenever 6 or more arms passed it. Fixed; on 40 simulated pairs copy number correct 96.3% -> 97.3% ([doc/benchmark/baseline_arms.md](doc/benchmark/baseline_arms.md)).
+- Baseline arms: very aneuploid tumors (many BAF-clean arms) could get a loss as their diploid baseline, because the BAF filter on the baseline arms was dropped whenever 6 or more arms passed it. Fixed; on 40 simulated pairs copy number correct 96.3% -> 97.3% ([doc/benchmark/diploid_baseline_arm_choice_fix_in_very_aneuploid_tumors.md](doc/benchmark/diploid_baseline_arm_choice_fix_in_very_aneuploid_tumors.md)).
 - The misspelled `--pnealtyHigherCopy` and `--pnealtyHigherCopyOneSegment` are now `--penaltyHigherCopy` and `--penaltyHigherCopyOneSegment`. The old names still work.
 - Tumor-only: the expected BAF on male chrX and chrY is right now, so these chromosomes are no longer called as LOH; homozygous deletions in high-purity tumors (>= 0.8) are allowed when the sample has a BAF file.
 - Off-target coverage: tumor-only and tumor-normal runs no longer crash with off-target data, and three off-target filters that used on-target data by mistake are fixed.
@@ -370,7 +370,7 @@ Defaults are in brackets. `Rscript clinCNV.R --help` prints the same list.
 
 ## Testing on simulated data
 
-[doc/simulation_testing.md](doc/simulation_testing.md) explains how to generate synthetic cohorts with a known truth and score ClinCNV against it. The current tumor-normal benchmark, including a comparison with the code before 2.0.0, is in [doc/benchmark](doc/benchmark/README.md). The weakest point is still small subclones: clones near the `--minimumClone` limit (0.15) and balanced subclonal gains are often missed.
+[doc/simulation_testing.md](doc/simulation_testing.md) explains how to generate synthetic cohorts with a known truth and score ClinCNV against it. The current tumor-normal benchmark, including a comparison with the code before 2.0.0, is in [doc/benchmark](doc/benchmark/somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md). The weakest point is still small subclones: clones near the `--minimumClone` limit (0.15) and balanced subclonal gains are often missed.
 
 ## Citing ClinCNV
 

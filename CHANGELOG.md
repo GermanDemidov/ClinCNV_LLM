@@ -25,7 +25,7 @@ Developed by German Demidov together with Claude (an AI model by Anthropic), sta
 - `--penaltyHigherCopy` and `--penaltyHigherCopyOneSegment` replace the misspelled `--pnealtyHigherCopy*`, which still work as aliases.
 - Tumor-only: correct expected BAF on male chrX/chrY; homozygous deletions at purity >= 0.8 allowed when the sample has BAF data; BAF expectation for regions without copies left; q-values compared on the CNV's own chromosome.
 - BAF heterozygosity test uses each SNV's own overdispersion factor.
-- Diploid baseline (tumor-normal): the arms whose BAF is unchanged are now really used; before, all arms were used whenever 6 or more arms passed the BAF test, so in aneuploid tumors a cluster of 1/0 arms could become the baseline (ploidy ~4, everything called). Wrong baselines on simulated aneuploid cohorts 10/50 -> 0/50, see [doc/benchmark/baseline_arms.md](doc/benchmark/baseline_arms.md).
+- Diploid baseline (tumor-normal): the arms whose BAF is unchanged are now really used; before, all arms were used whenever 6 or more arms passed the BAF test, so in aneuploid tumors a cluster of 1/0 arms could become the baseline (ploidy ~4, everything called). Wrong baselines on simulated aneuploid cohorts 10/50 -> 0/50, see [doc/benchmark/diploid_baseline_arm_choice_fix_in_very_aneuploid_tumors.md](doc/benchmark/diploid_baseline_arm_choice_fix_in_very_aneuploid_tumors.md).
 - Off-target data: fixed crashes in tumor-only (no filtered bin) and tumor-normal (chromosomes without off-target bins); the low-coverage filter now uses the off-target bed, the systematically-low-coverage filter is computed on off-target data, and germline/tumor-only off-target coverage is no longer divided by on-target medians.
 - `predictWholeGenomeEvent`: columns 2..n are used instead of 2:1.
 
@@ -57,7 +57,7 @@ Developed by German Demidov together with Claude (an AI model by Anthropic), sta
 
 ### Testing and documentation
 
-- `helper_scripts/simulate_cohorts.py`, `compare_simulation.py` and `benchmark_report.py`: synthetic cohorts with a known truth, truth comparison and a benchmark report ([doc/simulation_testing.md](doc/simulation_testing.md), [doc/benchmark](doc/benchmark/README.md)).
+- `helper_scripts/simulate_cohorts.py`, `compare_simulation.py` and `benchmark_report.py`: synthetic cohorts with a known truth, truth comparison and a benchmark report ([doc/simulation_testing.md](doc/simulation_testing.md), [doc/benchmark](doc/benchmark/somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md)).
 - `helper_scripts/wgd_report.py`: example report on simulated WGD tumors with diagnostic plots, SNV VAF evidence and calls with and without `--WGD` against truth ([doc/wgd_example](doc/wgd_example/README.md)).
 - Unused and unreachable code removed.
 - README and manuals rewritten for 2.0.0.

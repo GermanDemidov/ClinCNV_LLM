@@ -2,7 +2,7 @@
 """Benchmark report (markdown + PNG plots) for a simulated tumor-normal cohort.
 
 Usage:
-  python3 helper_scripts/benchmark_report.py --sim sim40 --res res40 --out doc/benchmark
+  python3 helper_scripts/benchmark_report.py --sim sim40 --res res40 --out doc/benchmark   (images go to doc/benchmark/images/)
 
 --sim is the output folder of simulate_cohorts.py, --res the ClinCNV --out folder
 of the tumor-normal run. Needs numpy and matplotlib.
@@ -209,7 +209,7 @@ def tumor_only_section(L, rows, to_runs, label, out):
         L.append("| %s | " % k + " | ".join(d.get(k, "-") for d in sums) + " |")
     L.append("")
     for i, (lab, rr) in enumerate(to_runs):
-        fn = "comparison_tumor_only%s.png" % ("" if i == 0 else "_%d" % (i + 1))
+        fn = "images/comparison_tumor_only%s.png" % ("" if i == 0 else "_%d" % (i + 1))
         plot_comparison(rows, rr, tn, lab, os.path.join(out, fn))
         L.append("![%s](%s)\n" % (lab, fn))
     L.append("Every true clone vs. the nearest inferred clonality, %s on the left (as above).\n" % tn)
@@ -436,6 +436,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--title", default="ClinCNV tumor-normal benchmark on simulated data")
     ap.add_argument("--n-igv", type=int, default=6, help="number of worst samples to show")
+    ap.add_argument("--report-name", default="somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md",
+                    help="file name of the report in --out (images go to --out/images)")
     ap.add_argument("--notes", help="markdown file inserted after the summary (e.g. hand-written findings)")
     ap.add_argument("--baseline", help="ClinCNV --out folder of another version on the same data, for a comparison table")
     ap.add_argument("--baseline-label", default="baseline")
@@ -449,7 +451,7 @@ def main():
     ap.add_argument("--noise-report", default="systematic_noise_removal_performance.md",
                     help="report linked from the --denoise section")
     args = ap.parse_args()
-    os.makedirs(args.out, exist_ok=True)
+    os.makedirs(os.path.join(args.out, "images"), exist_ok=True)
     bed, rows = analyse(args.sim, args.res)
     base_rows = analyse(args.sim, args.baseline)[1] if args.baseline else None
     to_runs = []
@@ -458,10 +460,10 @@ def main():
         to_runs.append((lab or "tumor-only", analyse(args.sim, res, "tumor_only")[1]))
     genome = Genome(bed)
 
-    plot_purity(rows, os.path.join(args.out, "purity.png"))
-    plot_event_clonality(rows, os.path.join(args.out, "clonality_per_cna.png"))
-    cx, cy = plot_clone_matching(rows, os.path.join(args.out, "clonality_per_clone.png"))
-    plot_structure(rows, os.path.join(args.out, "clone_structure.png"))
+    plot_purity(rows, os.path.join(args.out, "images", "purity.png"))
+    plot_event_clonality(rows, os.path.join(args.out, "images", "clonality_per_cna.png"))
+    cx, cy = plot_clone_matching(rows, os.path.join(args.out, "images", "clonality_per_clone.png"))
+    plot_structure(rows, os.path.join(args.out, "images", "clone_structure.png"))
 
     folder = os.path.join(args.sim, "tumor_normal")
     names_n, ncov = read_cov(os.path.join(folder, "normal.cov"))
@@ -475,7 +477,7 @@ def main():
     show = ranked[:args.n_igv] + [ranked[-1]]
     igv = []
     for r in show:
-        fn = "igv_%s.png" % r["name"]
+        fn = "images/whole_tumor_view_%s.png" % r["name"]
         plot_igv(args.sim, bed, genome, r, cov, os.path.join(args.out, fn))
         igv.append((r, fn))
 
@@ -507,8 +509,8 @@ def main():
         for k, v in summary:
             L.append("| %s | %s | %s |" % (k, bd.get(k, "-"), v))
         L.append("")
-        plot_comparison(base_rows, rows, args.baseline_label, args.label, os.path.join(args.out, "comparison.png"))
-        L.append("![comparison](comparison.png)\n")
+        plot_comparison(base_rows, rows, args.baseline_label, args.label, os.path.join(args.out, "images", "comparison.png"))
+        L.append("![comparison](images/comparison.png)\n")
         L.append("Every true clone vs. the nearest inferred clonality (grey band = +-%.2f; colour = clone 1/2/3), "
                  "left: %s, right: %s. Red crosses: inferred clones that are nobody's nearest, plotted at the "
                  "closest true clone.\n" % (MATCH, args.baseline_label, args.label))
@@ -561,13 +563,13 @@ def main():
         clone_table(base_rows, "Number of clones, %s (rows: truth, columns: inferred)" % args.baseline_label)
 
     L.append("\n## Purity\n")
-    L.append("![purity](purity.png)\n")
+    L.append("![purity](images/purity.png)\n")
     L.append("Colour = number of true clones. Purity here is the largest clonality ClinCNV reports.\n")
     L.append("## Clonality\n")
-    L.append("![per CNA](clonality_per_cna.png) ![per clone](clonality_per_clone.png)\n")
+    L.append("![per CNA](images/clonality_per_cna.png) ![per clone](images/clonality_per_clone.png)\n")
     L.append("Left: every found CNA, true cell fraction vs. `tumor_clonality` of the call covering most of it. "
              "Right: every true clone vs. the nearest inferred clonality (grey band = +-%.2f).\n" % MATCH)
-    L.append("![structure](clone_structure.png)\n")
+    L.append("![structure](images/clone_structure.png)\n")
 
     L.append("## Per sample\n")
     base_by_name = {r["name"]: r for r in base_rows} if base_rows is not None else None
@@ -599,7 +601,7 @@ def main():
             ", ".join("%.3f" % f for f in r["true_f"]), ", ".join("%.3g" % f for f in r["inferred"]) or "none",
             r["sens"], r["prec"]))
         L.append("![%s](%s)\n" % (r["name"], fn))
-    with open(os.path.join(args.out, "README.md"), "w") as fh:
+    with open(os.path.join(args.out, args.report_name), "w") as fh:
         fh.write("\n".join(L) + "\n")
     print("\n".join(L[:20]))
 

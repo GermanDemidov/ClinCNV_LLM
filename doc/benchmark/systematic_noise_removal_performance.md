@@ -1,6 +1,6 @@
 # Systematic noise removal (`--denoise`) in tumors: performance on simulated cohorts
 
-*Updated 2026-12-10, current master (after the baseline fix in [baseline_arms.md](baseline_arms.md)).*
+*Updated 2026-12-10, current master (after the baseline fix in [diploid_baseline_arm_choice_fix_in_very_aneuploid_tumors.md](diploid_baseline_arm_choice_fix_in_very_aneuploid_tumors.md)).*
 
 **Question.** Can systematic noise be removed from tumor coverage without removing or shrinking CNAs, including whole chromosomes and CNAs that are recurrent in the cohort? **Answer:** not with the germline robust PCA, but with the high-pass version that `--denoise` uses in tumor-normal and tumor-only mode (how it works: [somatic manual](../somatic_CNA_analysis.md#denoising---denoise)).
 
@@ -16,7 +16,7 @@ All from `helper_scripts/simulate_cohorts.py`, each simulated twice with the sam
 
 | cohort | pairs | seed | CNAs per tumor |
 |---|---|---|---|
-| benchmark (`sim40`, as in [README.md](README.md)) | 40 | 2 | 10-30 long CNAs (2-20 Mb), 2 homozygous deletions, 2 amplifications, up to 3 clones; 60,000 targets |
+| benchmark (`sim40`, as in [the main benchmark](somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md)) | 40 | 2 | 10-30 long CNAs (2-20 Mb), 2 homozygous deletions, 2 amplifications, up to 3 clones; 60,000 targets |
 | realistic | 25 | 5 | as above (2 clones, 30,000 targets) plus 3 random arm/chromosome CNAs and 4 recurrent arm/chromosome CNAs at 50% |
 | hard | 25 | 7 | as realistic, but the 4 recurrent arm/chromosome CNAs and 4 recurrent focal CNAs (12 targets, 7/1 and 0/0) each in 80% of the tumors |
 | tumor-only | 25 + 25 normals | 5 | as realistic; background: the normals, or the 25 tumors themselves |
@@ -37,33 +37,33 @@ python3 helper_scripts/simulate_cohorts.py --out sim_noisy --n 25 --seed 5 --coh
 
 The hard cohort, tumor TN13 (10 recurrent arm/chromosome and focal CNAs). Grey: log2 tumor/normal ratio per target, blue: the expected value of the simulated CNAs (the truth). The noise doubles the scatter; robust PCA removes it but also flattens the recurrent CNAs (chr2q gain, chr11 and chr13 losses: grey points at 0 under a blue step); the CNA-safe denoising removes the noise and leaves every CNA where it was.
 
-![hard TN13 genome](noise/hard_genome_TN13_T.png)
+![hard TN13 genome](images/noise_hard_genome_TN13_T.png)
 
 All 25 tumors of the hard cohort in 2 Mb bins. Panel 1 is the truth: every red or blue block there is a simulated CNA, and the same blocks are in the data with noise (2) and without noise (6). Panel 3 is the simulated noise alone (noisy minus noise-free; it also contains the random read-count noise, which nothing removes), panel 4 what the CNA-safe denoising removed (noisy minus denoised). Neither has CNA structure, and the denoised data (5) look like the noise-free data (6).
 
-![hard heatmap](noise/hard_heatmap.png)
+![hard heatmap](images/noise_hard_heatmap.png)
 
 Per CNA, median log2 ratio after denoising against the noise-free value (all 899 somatic CNAs of the hard cohort). Robust PCA pulls the recurrent CNAs (orange) towards 0; the CNA-safe version keeps them on the diagonal.
 
-![hard signal](noise/hard_signal.png)
+![hard signal](images/noise_hard_signal.png)
 
-![hard noise](noise/hard_noise.png)
+![hard noise](images/noise_hard_noise.png)
 
 The benchmark cohort (`sim40`, CNAs at random, no recurrent ones), tumor TN07:
 
-![sim40 TN07 genome](noise/sim40_genome_TN07_T.png)
+![sim40 TN07 genome](images/noise_sim40_genome_TN07_T.png)
 
-![sim40 noise](noise/sim40_noise.png)
+![sim40 noise](images/noise_sim40_noise.png)
 
-![sim40 signal](noise/sim40_signal.png)
+![sim40 signal](images/noise_sim40_signal.png)
 
 Tumor-only with a tumor background (no normals, the 25 tumors are their own background), tumor TO13, and all 25 tumors as a heatmap (panels as above; TO12, for example, has simulated gains of chr6, chr13q and chr20p, visible in the truth panel). The recurrent chr9 gain is partly absorbed by the background median in every version (the reason a tumor background should not be used with frequent recurrent CNAs, see the [somatic manual](../somatic_CNA_analysis.md#tumor-only-calling)); germline CNVs of the tumor are not part of the blue line.
 
-![tumor background TO13 genome](noise/tumor_background_genome_TO13_T.png)
+![tumor background TO13 genome](images/noise_tumor_background_genome_TO13_T.png)
 
-![tumor background heatmap](noise/tumor_background_heatmap.png)
+![tumor background heatmap](images/noise_tumor_background_heatmap.png)
 
-![tumor background signal](noise/tumor_background_signal.png)
+![tumor background signal](images/noise_tumor_background_signal.png)
 
 ## Signal kept, before calling
 
@@ -139,7 +139,7 @@ Tumor-only is not affected by the baseline fix. With a normal background and no 
 
 ## What denoising does not fix
 
-* Clone structures and copy numbers of detected CNAs. The changes are mostly n/1 in a clone against (n+1)/1 in a smaller clone, which give nearly the same coverage and BAF and flip in both directions when the input changes slightly (see the `--penaltyUnusualCN` notes in [README.md](README.md)). In the hard cohort the recurrent focal CNAs are found much more often with denoising (0.72 -> 0.95) but their copy number is right less often (0.95 -> 0.88).
+* Clone structures and copy numbers of detected CNAs. The changes are mostly n/1 in a clone against (n+1)/1 in a smaller clone, which give nearly the same coverage and BAF and flip in both directions when the input changes slightly (see the `--penaltyUnusualCN` notes in [the main benchmark](somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md)). In the hard cohort the recurrent focal CNAs are found much more often with denoising (0.72 -> 0.95) but their copy number is right less often (0.95 -> 0.88).
 * On noise-free data the one component it finds (the noise of the cohort median) is real but small; removing it changed the clone structure of 2-3 tumors per cohort in either direction. A higher threshold for the number of components would avoid that; not changed here.
 * Smooth genomic waves, off-target data, chrX/chrY, real data.
 
