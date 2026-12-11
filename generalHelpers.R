@@ -203,9 +203,88 @@ EstimateModeSimple <- function(x) {
 }
 
 lehmanHodges <- function(x) {
+  if (length(x) == 0) return(NA)
+  if (length(x) == 1) return(x)   # combn(x, 2) of a single number would mean combn(1:x, 2)
   allCombs <- combn(x, 2, FUN=mean)
   averages <- c(x, allCombs)
   return(median(averages))
+}
+
+
+weightedLocalLinear <- function(x, y, w, use, bandwidth=0.05, robustnessIterations=3) {
+  # Local-linear fit of y on x with tricube kernel weights times w, evaluated at every x.
+  # Only points in use enter the fit. The bandwidth is widened where fewer than 3 points
+  # support the fit (at the edges); bisquare robustness iterations as in LOWESS.
+  rob = rep(1, length(x))
+  fit = rep(NA, length(x))
+  xu = x[use]; yu = y[use]; wu = w[use]
+  for (it in 0:robustnessIterations) {
+    for (k in seq_along(x)) {
+      currentBandwidth = bandwidth
+      repeat {
+        d = abs(xu - x[k]) / currentBandwidth
+        kw = ifelse(d < 1, (1 - d^3)^3, 0) * wu * rob[use]
+        if (sum(kw > 0) >= 3 || currentBandwidth > 2) break
+        currentBandwidth = currentBandwidth * 1.5
+      }
+      S0 = sum(kw)
+      if (S0 <= 0) {
+        fit[k] = median(yu)
+        next
+      }
+      dx = xu - x[k]
+      S1 = sum(kw * dx); S2 = sum(kw * dx^2); T0 = sum(kw * yu); T1 = sum(kw * dx * yu)
+      denominator = S0 * S2 - S1^2
+      if (denominator > 1e-10 * S0 * S2) {
+        fit[k] = (S2 * T0 - S1 * T1) / denominator
+      } else {
+        fit[k] = T0 / S0
+      }
+    }
+    if (it < robustnessIterations) {
+      residuals = (yu - fit[use]) * sqrt(wu)
+      scaleOfResiduals = 6 * median(abs(residuals)) + 1e-12
+      rob[use] = ifelse(abs(residuals / scaleOfResiduals) < 1, (1 - (residuals / scaleOfResiduals)^2)^2, 0)
+    }
+  }
+  fit
+}
+
+
+blendGcNormalisationFactors <- function(gcValues, factors, numberOfRegions, madOfRegions) {
+  # --panelGC: shrink the per-GC-value estimates (median, or Hodges-Lehmann below 50 regions)
+  # towards a smooth curve, the more the fewer regions a GC value has.
+  # All matrices: GC values x samples. For each sample:
+  #   v = c * s^2 / n           variance of the estimate (c = pi/2 median, 1/0.955 Hodges-Lehmann;
+  #                             s = MAD of the GC value, or of the nearest GC value with >= 50 regions)
+  #   f = weighted local-linear fit of the estimates on GC, weights 1/v
+  #   tau^2 = mean((m - f)^2 - v) over well-populated GC values: how far real GC values
+  #           deviate from a smooth curve (steps such as 0.50 vs 0.51)
+  #   result = w * m + (1 - w) * f,  w = tau^2 / (tau^2 + v)
+  # GC values with many regions keep their own median (w ~ 1), sparse ones move towards f.
+  weightsOfOwnEstimate = matrix(1, nrow=nrow(factors), ncol=ncol(factors))
+  for (j in 1:ncol(factors)) {
+    m = factors[,j]; n = numberOfRegions[,j]; s = madOfRegions[,j]
+    busy = which(n >= 50 & is.finite(s) & s > 0 & is.finite(m))
+    if (length(busy) < 3) next
+    for (k in setdiff(seq_along(m), busy)) {
+      s[k] = s[busy[which.min(abs(gcValues[busy] - gcValues[k]))]]
+    }
+    constantOfEstimator = ifelse(n >= 50, pi / 2, 1 / 0.955)
+    v = constantOfEstimator * s^2 / pmax(n, 1)
+    known = which(is.finite(m) & n > 0)
+    f = weightedLocalLinear(gcValues, m, 1 / v, known)
+    # tau^2 from the best-populated GC values (>= 1000 regions if there are 5 of them): their own
+    # estimation noise is negligible, so what remains is the real deviation from the curve
+    forTau = if (sum(n[busy] >= 1000) >= 5) busy[n[busy] >= 1000] else busy
+    tau2 = max(mean((m[forTau] - f[forTau])^2 - v[forTau]), 10^-4)
+    w = tau2 / (tau2 + v)
+    w[!is.finite(m) | n == 0] = 0
+    m[!is.finite(m)] = 0
+    factors[,j] = w * m + (1 - w) * f
+    weightsOfOwnEstimate[,j] = w
+  }
+  list(factors, weightsOfOwnEstimate)
 }
 
 
@@ -229,14 +308,17 @@ gc_and_sample_size_normalise <- function(info, coverages, averageCoverage=T, all
   uniques_gcs <- unique(gcs)
   uniquesGcsToExclude = c()
   if (opt$panelGC) {
-    empricial_criterion_for_exclusion = 7
-    if (nrow(coverages) > 50000) {
-      empricial_criterion_for_exclusion = 12
-    }
-    if (nrow(coverages) > 100000) {
-      empricial_criterion_for_exclusion = 40
-    }
+    # GC values with few regions are kept and shrunk towards a smooth curve (blendGcNormalisationFactors).
+    # A GC value is removed only if it has fewer than 3 regions, or if no GC value with >= 50 regions
+    # lies within 0.05 (there the curve would be an extrapolation).
+    empricial_criterion_for_exclusion = 3
+    maxDistanceToPopulatedGc = 0.05
+    countsOfGcs = tabulate(match(gcs, uniques_gcs), nbins=length(uniques_gcs))
+    populatedGcs = uniques_gcs[countsOfGcs >= 50]
+    nearPopulatedGc = sapply(uniques_gcs, function(g) any(abs(populatedGcs - g) <= maxDistanceToPopulatedGc + 1e-9))
+    uniquesGcsToExclude = which(countsOfGcs < empricial_criterion_for_exclusion | !nearPopulatedGc)
   } else {
+    # legacy behaviour (--panelGC FALSE), unchanged
     empricial_criterion_for_exclusion = 25
     if (nrow(coverages) > 10000) {
       empricial_criterion_for_exclusion = 50
@@ -244,11 +326,10 @@ gc_and_sample_size_normalise <- function(info, coverages, averageCoverage=T, all
     if (nrow(coverages) > 100000) {
       empricial_criterion_for_exclusion = 100
     }
-  }
-  
-  for (i in 1:length(uniques_gcs)) {
-    if (length(which(gcs == uniques_gcs[i])) < empricial_criterion_for_exclusion) {
-      uniquesGcsToExclude = c(uniquesGcsToExclude, i)
+    for (i in 1:length(uniques_gcs)) {
+      if (length(which(gcs == uniques_gcs[i])) < empricial_criterion_for_exclusion) {
+        uniquesGcsToExclude = c(uniquesGcsToExclude, i)
+      }
     }
   }
   if (!length(uniquesGcsToExclude) == 0)
@@ -261,12 +342,17 @@ gc_and_sample_size_normalise <- function(info, coverages, averageCoverage=T, all
       curr_gc = uniques_gcs[i]
       vector_of_gc <- which(gcs == curr_gc)
       vector_of_gcs_in_allowed_chroms = intersect(vector_of_gc, allowedChromosomesAutosomesOnly)
-      if (length(vector_of_gcs_in_allowed_chroms) >= 50) {
-        gc_norm_factor <- as.vector(apply(coverages[vector_of_gcs_in_allowed_chroms,], 2, median))
+      numberOfRegionsUsed = length(vector_of_gcs_in_allowed_chroms)
+      mad_of_gc = rep(NA, ncol(coverages))
+      if (numberOfRegionsUsed == 0) {
+        gc_norm_factor = rep(NA, ncol(coverages))
+      } else if (numberOfRegionsUsed >= 50) {
+        gc_norm_factor <- as.vector(apply(coverages[vector_of_gcs_in_allowed_chroms,,drop=F], 2, median))
+        mad_of_gc = as.vector(apply(coverages[vector_of_gcs_in_allowed_chroms,,drop=F], 2, mad))
       } else {
-        gc_norm_factor = as.vector(apply(coverages[vector_of_gcs_in_allowed_chroms,], 2, lehmanHodges))
+        gc_norm_factor = as.vector(apply(coverages[vector_of_gcs_in_allowed_chroms,,drop=F], 2, lehmanHodges))
       }
-      gc_norm_factor
+      c(gc_norm_factor, rep(numberOfRegionsUsed, ncol(coverages)), mad_of_gc)
     }
   } else {
     # The allowed regions of a sample do not depend on the GC value: find them once per sample
@@ -297,6 +383,8 @@ gc_and_sample_size_normalise <- function(info, coverages, averageCoverage=T, all
       curr_gc = uniques_gcs[i]
       vector_of_gc <- which(gcs == curr_gc)
       gc_norm_factor = rep(1, ncol(coverages))
+      numberOfRegionsUsed = rep(0, ncol(coverages))
+      mad_of_gc = rep(NA, ncol(coverages))
       for (j in 1:ncol(coverages)) {
         allowedChromosomesAutosomesOnly = allowedRegionsOfSamples[[j]]
         vector_of_gcs_in_allowed_chroms = intersect(vector_of_gc, allowedChromosomesAutosomesOnly)
@@ -306,14 +394,27 @@ gc_and_sample_size_normalise <- function(info, coverages, averageCoverage=T, all
           tmpVectorOfGC = which(gcs %in% c(curr_gc + seq(from=-borderOfDistnace, to=borderOfDistnace, by=0.01)))
           vector_of_gcs_in_allowed_chroms = intersect(tmpVectorOfGC, allowedChromosomesAutosomesOnly)
         }
+        numberOfRegionsUsed[j] = length(vector_of_gcs_in_allowed_chroms)
         if (length(vector_of_gcs_in_allowed_chroms) >= 50) {
           gc_norm_factor[j] = median(coverages[vector_of_gcs_in_allowed_chroms,j])
+          mad_of_gc[j] = mad(coverages[vector_of_gcs_in_allowed_chroms,j])
         } else {
           gc_norm_factor[j] = lehmanHodges(coverages[vector_of_gcs_in_allowed_chroms,j])
         }
       }
-      gc_norm_factor
+      c(gc_norm_factor, numberOfRegionsUsed, mad_of_gc)
     }
+  }
+  numberOfSamples = ncol(coverages)
+  gc_normalisation_factors = matrix(gc_normalisation_factors, nrow=length(uniques_gcs))
+  numberOfRegionsPerGc = gc_normalisation_factors[,numberOfSamples + 1:numberOfSamples,drop=F]
+  madPerGc = gc_normalisation_factors[,2 * numberOfSamples + 1:numberOfSamples,drop=F]
+  gc_normalisation_factors = gc_normalisation_factors[,1:numberOfSamples,drop=F]
+  if (opt$panelGC) {
+    blended = blendGcNormalisationFactors(uniques_gcs, gc_normalisation_factors, numberOfRegionsPerGc, madPerGc)
+    gc_normalisation_factors = blended[[1]]
+    print(paste("GC values kept:", length(uniques_gcs), "; of them closer to the smooth GC curve than to their own median (weight < 0.5 in most samples):",
+                sum(apply(blended[[2]], 1, median) < 0.5)))
   }
 
   
