@@ -200,8 +200,11 @@ option_list = list(
   make_option("--polymorphicGenotyping", type="character", default="NO", 
               help="should genotyping of polymorphic regions be performed, YES = genotyping is performed, NO = no genotyping. The BED file with polymorphic regions should be supplied via --polymorphicCalling command!"),  
   
-  make_option("--panelGC", action="store_true", default=F, 
-              help="Remove less GC extreme regions, useful for panels, almost does not effect for genomes"),
+  make_option("--panelGC", action="store_true", default=T, 
+              help="Keep regions with rare (extreme) GC content: a GC value needs fewer regions to be normalised instead of removed. On by default; useful for panels, small effect on genomes"),
+
+  make_option("--noPanelGC", action="store_false", dest="panelGC", 
+              help="Turn --panelGC off: remove regions whose GC value is shared by few regions (the stricter 1.x default)"),
 
   make_option("--denoise", type="double", default=0, 
               help="germline: strength of the robust PCA noise removal after GC/length normalisation, any positive number (a lambda multiplier, not a number of components; higher = more removed, 1 recommended, >1 shrinks real CNVs); tumor-normal and tumor-only: any value > 0 turns on CNA-safe denoising, the number of noise components is chosen from the data. 0 = off [default %default]"),  
