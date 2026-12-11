@@ -44,7 +44,7 @@ To re-call samples that already have an output folder, add `--reanalyseCohort`; 
 
 ## Removing systematic noise (`--denoise`)
 
-Coverage is first corrected for known effects: GC content and, if the targets differ much in length, target length. This supervised normalisation always runs. Systematic noise that has no known cause (capture batches, library quality and similar lab effects) can then be removed with `--denoise`. This step is optional, experimental and off by default.
+Coverage is first corrected for known effects: GC content (see [GC normalisation](../README.md#gc-normalisation) and `--panelGC`) and, if the targets differ much in length, target length. This supervised normalisation always runs. Systematic noise that has no known cause (capture batches, library quality and similar lab effects) can then be removed with `--denoise`. This step is optional, experimental and off by default.
 
 With `--denoise`, ClinCNV runs a robust PCA (`rsvd::rrpca`) on the GC- and length-normalised log coverage of all samples of a cluster. The robust PCA splits the matrix into two parts:
 - a low-rank part: patterns shared by many samples, which are thrown away as noise;

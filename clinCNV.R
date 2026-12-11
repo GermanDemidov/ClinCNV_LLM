@@ -200,8 +200,8 @@ option_list = list(
   make_option("--polymorphicGenotyping", type="character", default="NO", 
               help="should genotyping of polymorphic regions be performed, YES = genotyping is performed, NO = no genotyping. The BED file with polymorphic regions should be supplied via --polymorphicCalling command!"),  
   
-  make_option("--panelGC", action="store_true", default=F, 
-              help="Remove less GC extreme regions, useful for panels, almost does not effect for genomes"),
+  make_option("--panelGC", type="logical", default=TRUE, 
+              help="TRUE or FALSE. TRUE keeps more regions with rare (extreme) GC content: a GC value (rounded to 0.01) needs at least 7 / 12 / 40 regions (<= 50k / <= 100k / > 100k regions in the bed file) to be GC-normalised, otherwise its regions are removed. FALSE uses the stricter 1.x default of 25 / 50 / 100 (<= 10k / <= 100k / > 100k regions). A bare --panelGC without a value means TRUE, as in 1.x [default %default]"),
 
   make_option("--denoise", type="double", default=0, 
               help="germline: strength of the robust PCA noise removal after GC/length normalisation, any positive number (a lambda multiplier, not a number of components; higher = more removed, 1 recommended, >1 shrinks real CNVs); tumor-normal and tumor-only: any value > 0 turns on CNA-safe denoising, the number of noise components is chosen from the data. 0 = off [default %default]"),  
@@ -210,7 +210,18 @@ option_list = list(
 ); 
 
 opt_parser = OptionParser(option_list=option_list);
-opt = parse_args(opt_parser);
+# --panelGC used to be a flag without a value: a bare --panelGC (last argument or followed by another option) still means TRUE
+cmdArgs = base::commandArgs(trailingOnly = TRUE)
+for (posOfArg in rev(which(cmdArgs == "--panelGC"))) {
+  if (posOfArg == length(cmdArgs) || startsWith(cmdArgs[posOfArg + 1], "-")) {
+    cmdArgs = append(cmdArgs, "TRUE", after = posOfArg)
+  }
+}
+opt = parse_args(opt_parser, args = cmdArgs);
+if (is.na(opt$panelGC)) {
+  print("--panelGC accepts only TRUE or FALSE (also T/F, true/false).")
+  quit(save = "no", status = 1)
+}
 # --minimumPurity and --minimumClone accept a fraction (<= 1) or a percent (> 1); internally both are percents
 if (opt$minimumPurity <= 1) opt$minimumPurity = 100 * opt$minimumPurity
 if (opt$minimumClone <= 1) opt$minimumClone = 100 * opt$minimumClone
