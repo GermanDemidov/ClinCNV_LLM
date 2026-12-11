@@ -195,6 +195,10 @@ chr1    12171   12245   0.4595  DDX11L1
 
 If you have a small panel or want to call CNVs smaller than an exon (but not shorter than 120 bp), [segment the targets](https://github.com/GermanDemidov/segmentation_before_CNV_calling) before you annotate the `.bed` file.
 
+#### GC normalisation
+
+Coverage is normalised for GC content in every mode (germline, tumor-normal, tumor-only, on- and off-target). GC values are grouped as they are in the bed file (usually rounded to 0.01). For each GC value and each sample, the log coverage of all autosomal regions with that GC value is summarised by its median, or by the Hodges-Lehmann estimator when there are fewer than 50 such regions, and subtracted. Medians per GC value are used on purpose instead of a LOESS curve: in some exomes neighbouring GC values (e.g. 0.50 and 0.51) differ clearly, and a smooth curve would hide that. A GC value with too few regions can not be estimated reliably, so its regions are removed; `--panelGC` (on by default) sets how many regions are needed, see [Full list of parameters](#full-list-of-parameters). The log prints the fraction of regions kept.
+
 ### .cov file
 
 A table of **average** coverage depths, one column per sample, with a header:
@@ -340,8 +344,7 @@ Defaults are in brackets. `Rscript clinCNV.R --help` prints the same list.
 | `--mosaicism` | Call mosaic CNVs (copy numbers 1.1-2.9). |
 | `--sex` | Override the sex of the sample given with `--normalSample`. |
 | `--par` | chrX pseudoautosomal regions, e.g. `chrX:60001-2699520;chrX:154931044-155260560` [NO]. |
-| `--panelGC` | Keep regions with rare (extreme) GC content: a GC value needs fewer regions (7, 12 or 40 depending on the number of regions, instead of 25, 50 or 100) to be normalised instead of removed. On by default since 2.0.0. |
-| `--noPanelGC` | Turn `--panelGC` off (the 1.x default). |
+| `--panelGC` | `TRUE` or `FALSE` [TRUE]. Regions are GC-normalised per GC value (rounded to 0.01); a GC value shared by too few regions is removed. `TRUE` keeps more extreme-GC regions: a GC value needs 7, 12 or 40 regions (bed files up to 50k, up to 100k, above 100k regions). `FALSE` is the 1.x default: 25, 50 or 100 regions (up to 10k, up to 100k, above 100k). A bare `--panelGC` means `TRUE`. See [GC normalisation](#gc-normalisation). |
 | `--denoise` | Removal of systematic noise, 0 = off [0]. Experimental. Germline: strength of the robust PCA after GC and length normalisation: any positive number (not a number of components), multiplying its lambda; higher removes more, 1 is recommended (0.5 gave false chrX/chrY calls), above 1 real CNVs shrink, see [germline manual](doc/germline_CNV_analysis.md#removing-systematic-noise---denoise). Tumor-normal and tumor-only: any value > 0 turns on a CNA-safe version that chooses the number of noise components itself, see [somatic manual](doc/somatic_CNA_analysis.md#denoising---denoise). |
 
 **Somatic (tumor-normal and tumor-only)**
