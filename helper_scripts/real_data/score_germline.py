@@ -17,6 +17,16 @@ import collections
 import os
 
 
+# Immunoglobulin loci (GRCh37): lymphoblastoid lines carry clonal V(D)J deletions there
+# that differ between DNA batches, so long-read and exome DNA disagree. Left out.
+IG_LOCI = [("chr14", 105_550_000, 107_300_000), ("chr22", 22_300_000, 23_300_000),
+           ("chr2", 88_850_000, 90_300_000)]
+
+
+def in_ig(c, s, e):
+    return any(c == ic and s < ie and is_ < e for ic, is_, ie in IG_LOCI)
+
+
 def load_truth(path):
     t = collections.defaultdict(list)
     src = collections.defaultdict(set)
@@ -24,7 +34,7 @@ def load_truth(path):
         if line.startswith("sample\t"):
             continue
         smp, c, s, e, length, k, source, nt = line.rstrip("\n").split("\t")
-        if c in ("chrX", "chrY"):
+        if c in ("chrX", "chrY") or in_ig(c, int(s), int(e)):
             continue
         t[smp].append((c, int(s), int(e), int(k), source, int(nt)))
         src[smp].add(source)
@@ -42,9 +52,9 @@ def load_calls(folder):
             if line.startswith("#"):
                 continue
             x = line.split("\t")
-            if x[0] in ("chrX", "chrY"):
+            if x[0] in ("chrX", "chrY") or in_ig(x[0], int(x[1]), int(x[2])):
                 continue
-            rows.append((x[0], int(x[1]), int(x[2]), int(float(x[3])), float(x[4])))
+            rows.append((x[0], int(x[1]), int(x[2]), int(float(x[3])), float(x[4]), int(x[5])))
         calls[smp] = rows
     return calls
 
@@ -93,7 +103,8 @@ def main():
             hit = any(overlaps((c, s, e), l) for l in losses)
             f = carriers[source, c, s, e] / n_src[source]
             fbin = "freq<5%" if f < 0.05 else "freq5-20%" if f < 0.2 else "freq>=20%"
-            for strat in (f"targets={tbin(nt)}", f"copies_lost={k}", fbin, "all"):
+            for strat in (f"targets={tbin(nt)}", f"copies_lost={k}", fbin, "all",
+                          f"{fbin},targets={tbin(nt)}"):
                 sens[source, strat, "n"] += 1
                 sens[source, strat, "hit"] += hit
     for (source, strat, what), v in sorted(sens.items()):
@@ -110,10 +121,17 @@ def main():
             kind = "loss" if c[3] < 2 else "gain"
             prec[group, kind, "n"] += 1
             if kind == "loss":
-                prec[group, kind, "tp"] += any(overlaps(c, d[:3]) for d in dels)
+                tp = any(overlaps(c, d[:3]) for d in dels)
+                prec[group, kind, "tp"] += tp
+                prec[group, f"loss,targets={tbin(c[5])}", "n"] += 1
+                prec[group, f"loss,targets={tbin(c[5])}", "tp"] += tp
     for group in ("hgsvc3_samples", "ont_only_samples"):
         n, tp = prec[group, "loss", "n"], prec[group, "loss", "tp"]
         rows.append((a.label, "precision", group, "loss", tp, n, tp / n if n else float("nan")))
+        for b in ("1", "2", "3-5", "6+"):
+            k = f"loss,targets={b}"
+            n, tp = prec[group, k, "n"], prec[group, k, "tp"]
+            rows.append((a.label, "precision", group, k, tp, n, tp / n if n else float("nan")))
         rows.append((a.label, "calls", group, "gain", "", prec[group, "gain", "n"], ""))
     with open(a.out, "w") as o:
         o.write("version\tmetric\ttruth\tstratum\thits\ttotal\tvalue\n")
