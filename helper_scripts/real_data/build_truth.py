@@ -56,6 +56,7 @@ def main():
     p.add_argument("--chain", required=True, help="UCSC chain, or 'none' when no liftover is needed")
     p.add_argument("--bed", required=True, help="GRCh37 targets, chr-prefixed")
     p.add_argument("--out", required=True)
+    p.add_argument("--svtype", default="DEL", help="DEL, or DUP for callsets that call duplications at reference coordinates (e.g. Sniffles2)")
     p.add_argument("--min-targets", type=int, default=1,
                    help="0 keeps every lifted deletion (used to judge precision)")
     a = p.parse_args()
@@ -71,7 +72,7 @@ def main():
         path, label = spec.rsplit(":", 1)
         names = subprocess.run(["bcftools", "query", "-l", path], capture_output=True,
                                text=True, check=True).stdout.split()
-        q = subprocess.Popen(["bcftools", "query", "-i", 'INFO/SVTYPE="DEL"',
+        q = subprocess.Popen(["bcftools", "query", "-i", f'INFO/SVTYPE="{a.svtype}"',
                               "-f", "%CHROM\t%POS\t%INFO/SVLEN[\t%GT]\n", path],
                              stdout=subprocess.PIPE, text=True)
         for line in q.stdout:
@@ -127,7 +128,7 @@ def main():
         return None if best is None else best[1]
 
     with open(a.out, "w") as o:
-        o.write("sample\tchr\tstart\tend\tlength\tcopies_lost\tsource\tn_targets\tpop_af\taf_source\n")
+        o.write("sample\tchr\tstart\tend\tlength\t" + ("copies_gained" if a.svtype == "DUP" else "copies_lost") + "\tsource\tn_targets\tpop_af\taf_source\n")
         for label, _, c, s37, e37, svlen, af, nt, carriers in sites:
             if nt < a.min_targets:
                 stats[label, "no_whole_target"] += 1

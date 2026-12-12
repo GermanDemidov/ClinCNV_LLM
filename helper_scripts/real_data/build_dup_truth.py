@@ -58,7 +58,8 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--min-targets", type=int, default=1)
     p.add_argument("--min-len", type=int, default=100)
-    p.add_argument("--min-identity", type=float, default=0.9)
+    p.add_argument("--min-identity", type=float, default=0.7,
+                   help="0.7: carriers show a coverage rise in ~75%% of rare sites (0.9: ~83%%, 0.5-0.7: ~56%%)")
     p.add_argument("--chroms", default="", help="comma list to restrict (e.g. chr1,chr2,chr3)")
     a = p.parse_args()
     lo = None
@@ -82,45 +83,46 @@ def main():
             c, pos, alt = f[0], int(f[1]), f[2]
             if chroms and c not in chroms:
                 continue
-            if alt.startswith("<") or "," in alt:
-                stats["no_sequence"] += 1
-                continue
-            seg = tandem_side(alt[1:], ref, c, pos, a.min_identity)
-            if seg is None:
-                stats["not_tandem"] += 1
-                continue
-            stats["tandem"] += 1
-            s38, e38 = seg
-            if lo is None:
-                a1, a2 = (c, s38), (c, e38)
-            else:
-                a1, a2 = lift(lo, c, s38), lift(lo, c, e38)
-            if not a1 or not a2 or a1[0] != a2[0]:
-                stats["unlifted"] += 1
-                continue
-            s37, e37 = sorted((a1[1], a2[1]))
-            L = e38 - s38
-            if abs((e37 - s37) - L) > 0.1 * L + 10:
-                stats["size_changed"] += 1
-                continue
-            nt = contained_targets(starts, ends, a1[0], s37, e37)
-            if nt < a.min_targets:
-                stats["no_whole_target"] += 1
-                continue
-            ac = an = 0
-            carriers = []
-            for smp, gt in zip(names, f[3:]):
-                al = [x for x in gt.replace("|", "/").split("/") if x != "."]
-                k = sum(x == "1" for x in al)
-                ac += k
-                an += len(al)
-                if k and smp in wanted:
-                    carriers.append((smp, k))
-            af = ac / an if an else float("nan")
-            stats["sites_kept"] += 1
-            for smp, k in carriers:
-                o.write(f"{smp}\t{a1[0]}\t{s37}\t{e37}\t{L}\t{k}\t{label}\t{nt}\t{af:.5f}\t{label}\n")
-                stats["sample_events"] += 1
+            for ai, allele in enumerate(alt.split(","), 1):
+                if allele.startswith("<") or len(allele) - 1 < a.min_len:
+                    stats["no_sequence_or_short"] += 1
+                    continue
+                seg = tandem_side(allele[1:], ref, c, pos, a.min_identity)
+                if seg is None:
+                    stats["not_tandem"] += 1
+                    continue
+                stats["tandem"] += 1
+                s38, e38 = seg
+                if lo is None:
+                    a1, a2 = (c, s38), (c, e38)
+                else:
+                    a1, a2 = lift(lo, c, s38), lift(lo, c, e38)
+                if not a1 or not a2 or a1[0] != a2[0]:
+                    stats["unlifted"] += 1
+                    continue
+                s37, e37 = sorted((a1[1], a2[1]))
+                L = e38 - s38
+                if abs((e37 - s37) - L) > 0.1 * L + 10:
+                    stats["size_changed"] += 1
+                    continue
+                nt = contained_targets(starts, ends, a1[0], s37, e37)
+                if nt < a.min_targets:
+                    stats["no_whole_target"] += 1
+                    continue
+                ac = an = 0
+                carriers = []
+                for smp, gt in zip(names, f[3:]):
+                    al = [x for x in gt.replace("|", "/").split("/") if x != "."]
+                    k = sum(x == str(ai) for x in al)
+                    ac += k
+                    an += len(al)
+                    if k and smp in wanted:
+                        carriers.append((smp, k))
+                af = ac / an if an else float("nan")
+                stats["sites_kept"] += 1
+                for smp, k in carriers:
+                    o.write(f"{smp}\t{a1[0]}\t{s37}\t{e37}\t{L}\t{k}\t{label}\t{nt}\t{af:.5f}\t{label}\n")
+                    stats["sample_events"] += 1
     q.wait()
     for k, v in sorted(stats.items()):
         print(k, v, sep="\t", file=sys.stderr)
