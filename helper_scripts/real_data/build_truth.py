@@ -50,14 +50,16 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--vcf", nargs="+", required=True, help="path:label")
     p.add_argument("--samples", required=True)
-    p.add_argument("--chain", required=True)
+    p.add_argument("--chain", required=True, help="UCSC chain, or 'none' when no liftover is needed")
     p.add_argument("--bed", required=True, help="GRCh37 targets, chr-prefixed")
     p.add_argument("--out", required=True)
     p.add_argument("--min-targets", type=int, default=1,
                    help="0 keeps every lifted deletion (used to judge precision)")
     a = p.parse_args()
-    from pyliftover import LiftOver
-    lo = LiftOver(a.chain)
+    lo = None
+    if a.chain != "none":
+        from pyliftover import LiftOver
+        lo = LiftOver(a.chain)
     wanted = set(open(a.samples).read().split())
     starts, ends = read_bed(a.bed)
     stats = collections.Counter()
@@ -75,7 +77,10 @@ def main():
                 f = line.rstrip("\n").split("\t")
                 c, pos, svlen = f[0], int(f[1]), abs(int(f[2]))
                 s38, e38 = pos, pos + svlen  # 0-based start of deleted bases = POS (VCF anchor base)
-                a1, a2 = lift(lo, c, s38), lift(lo, c, e38)
+                if lo is None:  # truth already on the coverage build
+                    a1, a2 = (c, s38), (c, e38)
+                else:
+                    a1, a2 = lift(lo, c, s38), lift(lo, c, e38)
                 if not a1 or not a2 or a1[0] != a2[0]:
                     stats[label, "unlifted"] += 1
                     continue
