@@ -9,8 +9,8 @@ loss call (CN < 2) of the same sample, any overlap. Precision: loss calls of
 samples that have a truth source, counted as true when they overlap any lifted
 long-read deletion of that sample (--truth-all, no target filter), so a call on
 a real but partly covered deletion is not a false positive. Autosomes only.
-Gains are counted but not scored: the long-read sets record duplications as
-point insertions.
+With --kind gain the truth is tandem duplications (build_dup_truth.py) and gain calls
+(CN > 2) are scored; "loss" in the output then means the scored kind.
 """
 import argparse
 import collections
@@ -76,7 +76,10 @@ def main():
     p.add_argument("--truth-all", required=True)
     p.add_argument("--label", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--kind", choices=("loss", "gain"), default="loss",
+                   help="gain: truth = tandem duplications (build_dup_truth.py), scored with gain calls")
     a = p.parse_args()
+    is_kind = (lambda cn: cn < 2) if a.kind == "loss" else (lambda cn: cn > 2)
     truth, src = load_truth(a.truth)
     truth_all, src_all = load_truth(a.truth_all)
     calls = load_calls(a.calls)
@@ -95,7 +98,7 @@ def main():
     for smp, events in truth.items():
         if smp not in calls:
             continue
-        losses = [c for c in calls[smp] if c[3] < 2]
+        losses = [c for c in calls[smp] if is_kind(c[3])]
         seen = set()
         for c, s, e, k, source, nt, paf in events:
             key = (source, c, s, e)
@@ -122,7 +125,7 @@ def main():
     all_losses = collections.defaultdict(list)
     for smp, cs in calls.items():
         for c in cs:
-            if c[3] < 2:
+            if is_kind(c[3]):
                 all_losses[c[0]].append((c[1], c[2], smp))
 
     def cohort_carriers(c):
@@ -139,8 +142,8 @@ def main():
         group = "hgsvc3_samples" if "hgsvc3" in src_all[smp] else "ont_only_samples"
         dels = truth_all.get(smp, [])
         for c in cs:
-            rare = c[3] < 2 and cohort_carriers(c) == 1  # singleton: <1% in a 200-sample cohort
-            kind = "loss" if c[3] < 2 else "gain"
+            rare = is_kind(c[3]) and cohort_carriers(c) == 1  # singleton: <1% in a 200-sample cohort
+            kind = "loss" if is_kind(c[3]) else "other"
             prec[group, kind, "n"] += 1
             if kind == "loss":
                 tp = any(overlaps(c, d[:3]) for d in dels)
@@ -159,7 +162,7 @@ def main():
                 [f"loss,singleton,targets={b}" for b in ("1", "2", "3-5", "6+")]:
             n, tp = prec[group, k, "n"], prec[group, k, "tp"]
             rows.append((a.label, "precision", group, k, tp, n, tp / n if n else float("nan")))
-        rows.append((a.label, "calls", group, "gain", "", prec[group, "gain", "n"], ""))
+        rows.append((a.label, "calls", group, "other", "", prec[group, "other", "n"], ""))
     with open(a.out, "w") as o:
         o.write("version\tmetric\ttruth\tstratum\thits\ttotal\tvalue\n")
         for r in rows:
