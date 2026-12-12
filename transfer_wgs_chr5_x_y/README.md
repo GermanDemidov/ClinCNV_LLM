@@ -1,1 +1,0 @@
-Temporary: chr5, chrX, chrY rows (same 199 samples and column order as the chr1-3 matrix, each with header) and 1 kb GRCh38 bins with GC. Append in the order chr5, chrX, chrY to the chr1-4 files. To be removed.

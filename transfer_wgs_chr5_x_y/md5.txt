@@ -1,6 +1,0 @@
-c71cab3cc3e89c5a514bb20ae6d2f980  bins_chr5_grch38_1kb_gc.bed.gz
-b946e8a3d046f2306feced82090ed109  bins_chrX_grch38_1kb_gc.bed.gz
-b4d82e76f714c099a2ee179aad1dfd01  bins_chrY_grch38_1kb_gc.bed.gz
-e678e30c20120a569b6163040b9cf99a  wgs199_chr5_grch38_1kb.cov.gz
-8d3ba38681ae4717a6296de727eb1d81  wgs199_chrX_grch38_1kb.cov.gz
-9ec08b9458ef8586e8bab000c080d45f  wgs199_chrY_grch38_1kb.cov.gz
