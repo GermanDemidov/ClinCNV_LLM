@@ -2,9 +2,10 @@
 """Figures for doc/benchmark/real_data_germline_test.md.
 
 Numbers are the rare (population frequency < 1%) ONT long-read events from the score tables
-(score_germline.py output; project files real-data-benchmark/): exome = 200 Broad exomes,
-target-level calling with --lengthG 0; WGS = 199 30x genomes, chr1-3, 1 kb bins, --lengthG 0.
+(score_germline.py output; project files real-data-benchmark/): exome = 332 Broad exomes,
+target-level calling with --lengthG 0; WGS = 199 30x genomes, chr1-4, 1 kb bins, --lengthG 0.
 "raw" trusts the long-read truth fully, "corrected" leaves out truth events with no coverage change.
+usage: germline_report_figures.py OUTDIR [exome_sweep.tsv genome_sweep.tsv]  (threshold_sweep.py output)
 """
 import sys
 import matplotlib
@@ -15,16 +16,16 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "doc/benchmark/images"
 GROUPS = ["1", "2", "3-5", "6+", "all sizes"]
 DATA = {
     "deletions": {
-        "Exome": {"raw": [(64, 157), (60, 78), (38, 52), (19, 24), (181, 311)],
-                  "corrected": [(64, 119), (60, 65), (38, 46), (19, 21), (181, 251)]},
-        "Genome": {"raw": [(390, 473), (270, 310), (389, 444), (301, 332), (1350, 1559)],
-                   "corrected": [(390, 413), (269, 276), (384, 390), (298, 298), (1341, 1377)]},
+        "Exome": {"raw": [(126, 271), (89, 119), (55, 79), (31, 38), (301, 507)],
+                  "corrected": [(126, 204), (89, 101), (54, 64), (31, 34), (300, 403)]},
+        "Genome": {"raw": [(494, 595), (339, 387), (533, 604), (383, 428), (1749, 2014)],
+                   "corrected": [(494, 521), (338, 345), (527, 533), (378, 379), (1737, 1778)]},
     },
     "duplications": {
-        "Exome": {"raw": [(11, 82), (8, 24), (32, 44), (82, 137), (133, 287)],
-                  "corrected": [(11, 34), (8, 16), (32, 41), (82, 135), (133, 226)]},
-        "Genome": {"raw": [(31, 52), (18, 26), (30, 43), (115, 121), (194, 242)],
-                   "corrected": [(31, 44), (18, 23), (27, 29), (98, 99), (174, 195)]},
+        "Exome": {"raw": [(23, 167), (20, 49), (56, 78), (132, 213), (231, 507)],
+                  "corrected": [(22, 66), (20, 32), (56, 68), (132, 210), (230, 376)]},
+        "Genome": {"raw": [(35, 64), (22, 31), (46, 60), (152, 159), (255, 314)],
+                   "corrected": [(35, 50), (21, 26), (43, 45), (130, 131), (229, 252)]},
     },
 }
 COL = {"Exome": ("#9dc8f7", "#257de0"), "Genome": ("#f9b99a", "#f47230")}
@@ -66,5 +67,52 @@ def fig(kind):
     f.savefig(f"{OUT}/real_data_germline_rare_{kind}_by_size.png")
 
 
+# score-threshold sweep (threshold_sweep.py): (min loglik, rare deletions found, corrected truth total,
+# deletion calls in HGSVC3 samples, of them confirmed)
+SWEEP = {}
+
+
+def load_sweep(path, name):
+    rows = []
+    for l in open(path).readlines()[1:]:
+        x = l.rstrip("\n").split("\t")
+        rows.append((float(x[1]), int(x[8]), int(x[9]), int(x[14]), int(x[15])))
+    SWEEP[name] = sorted(rows)
+
+
+def fig_sweep():
+    f, ax = plt.subplots(figsize=(7.2, 5.2), dpi=150)
+    for seq, rows in SWEEP.items():
+        c = COL[seq][1]
+        rec = [100 * r[1] / r[2] for r in rows]
+        pre = [100 * r[4] / r[3] for r in rows]
+        ax.plot(rec, pre, color=c, linewidth=2, marker="o", markersize=7,
+                markeredgecolor="white", markeredgewidth=1.5, label=seq, zorder=3)
+        for r, x, y in zip(rows, rec, pre):
+            if r[0] in (0, 40, 60, 100, 150):
+                ax.annotate("all calls" if r[0] == 0 else f"\u2265{r[0]:.0f}", (x, y), xytext=(6, 5),
+                            textcoords="offset points", fontsize=7.5, color=INK2)
+    ax.set_xlabel("Rare deletions found (%, confirmed by coverage)", color=INK2)
+    ax.set_ylabel("Deletion calls confirmed by long reads (%)", color=INK2)
+    ax.set_xlim(0, 105)
+    ax.set_ylim(0, 100)
+    ax.grid(color="#e6e6e6", linewidth=0.8)
+    ax.set_axisbelow(True)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        ax.spines[sp].set_color("#bbbbbb")
+    ax.tick_params(colors=INK2)
+    ax.legend(frameon=False, fontsize=9, loc="upper right")
+    ax.set_title("Raising the minimum call score: fewer calls, more of them real", color=INK,
+                 fontsize=11, loc="left")
+    f.tight_layout()
+    f.savefig(f"{OUT}/real_data_germline_score_threshold_precision_recall.png")
+
+
 for k in DATA:
     fig(k)
+if len(sys.argv) > 2:  # sweep tables: Exome.tsv [Genome.tsv]
+    for path, name in zip(sys.argv[2:], ("Exome", "Genome")):
+        load_sweep(path, name)
+    fig_sweep()
