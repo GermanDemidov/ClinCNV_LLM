@@ -1,0 +1,1 @@
+c5517786806c20ede9281e61177db165  /mnt/project-files/real-data-benchmark/wgs_chr1_3/wgs199_chr1_3_grch38_1kb.cov.gz
