@@ -40,7 +40,7 @@ All data are open access. Calling used ClinCNV 2.0 in cohort mode with `--length
 Every result is given twice:
 
 1. **All long-read events**: every long-read deletion or duplication counts, as if the answer key were perfect.
-2. **Confirmed by coverage**: long-read events that leave no trace at all in the short-read coverage of that person (no
+2. **Confirmed by coverage\***: long-read events that leave no trace at all in the short-read coverage of that person (no
    drop for a deletion, no rise for a duplication) are left out. Such events are most likely errors in the answer key, such as wrong
    genotypes or coordinates that don't match between genome builds. No CNV caller that reads coverage could find them.
 
@@ -54,7 +54,7 @@ long-read events showed no coverage change (6% in the HGSVC3 assemblies, which a
 Size is counted in exome targets (exome) or in 1 kb windows (genome). A deletion is counted only if it covers at least one
 whole target or window, because a deletion inside a target can't be measured by coverage.
 
-| Rare deletions found | Exome: all events | Exome: confirmed | Genome: all events | Genome: confirmed |
+| Rare deletions found | Exome: all events | Exome: confirmed\* | Genome: all events | Genome: confirmed\* |
 |---|---|---|---|---|
 | ONT answer key | 301/507 (59%) | 300/403 (74%) | 1,749/2,014 (87%) | 1,737/1,778 (98%) |
 | HGSVC3 answer key | 21/37 (57%) | 21/35 (60%) | 584/695 (84%) | 579/654 (89%) |
@@ -63,7 +63,7 @@ whole target or window, because a deletion inside a target can't be measured by 
 
 ![Rare duplications found by ClinCNV, by size](images/real_data_germline_rare_duplications_by_size.png)
 
-| Rare duplications found (ONT answer key) | All events | Confirmed by coverage |
+| Rare duplications found (ONT answer key) | All events | Confirmed by coverage\* |
 |---|---|---|
 | Exome | 231/507 (46%) | 230/376 (61%) |
 | Genome | 255/314 (81%) | 229/252 (91%) |
@@ -116,7 +116,7 @@ fewer calls to review and a larger share of real ones, at the cost of missing so
 | 100 | 23% | 55% | 2 | 56% | 53% | 6 |
 | 150 | 10% | 56% | 1 | 37% | 61% | 4 |
 
-"Rare deletions found" uses the answer key confirmed by coverage. In genomes the score can be raised to about 40 with little
+"Rare deletions found" uses the answer key confirmed by coverage\*. In genomes the score can be raised to about 40 with little
 loss of sensitivity. In exomes every step up costs sensitivity, so for diagnostics we recommend keeping all calls and
 filtering by frequency and gene content instead. Precision rises only to 55-60%, because most remaining unconfirmed calls
 are common CNVs in regions where the answer key itself is incomplete.
@@ -161,6 +161,21 @@ Machines used:
 
 Memory grows a bit faster than the number of windows. A whole-genome cohort of 200 at 1 kb resolution therefore needs a
 large-memory machine, or can be called in groups of chromosomes (as done here) on a 32 GB computer.
+
+## \* How "confirmed by coverage" is decided
+
+Only events with practically no coverage change are left out; weak or partial signals stay in the answer key as events
+ClinCNV should find. For each long-read event we convert that person's coverage to a copy number (2 = normal):
+
+- **Exomes:** ClinCNV's normalised copy number per target; the lowest value over the targets inside a deletion (highest
+  for a duplication), so one clearly changed target is enough to keep the event.
+- **Genomes:** coverage divided by the person's autosomal median and by the median of that 1 kb window across all people;
+  the median over the windows inside the event.
+
+An event is left out only if a one-copy deletion still measures **1.7 or more** (less than 30% of the expected drop to 1),
+a two-copy deletion **1.4 or more**, or a duplication **2.3 or less** (less than 30% of the expected rise to 3). On chrX
+outside the pseudoautosomal regions, men have one normal copy and the same rule applies relative to 1 (0.7 and 1.3).
+These cutoffs were fixed before scoring and not tuned to ClinCNV. Code: `flag_truth_exome.py`, `flag_truth_wgs.py`.
 
 ## How to reproduce
 
