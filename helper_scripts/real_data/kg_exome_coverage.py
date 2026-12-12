@@ -85,10 +85,11 @@ def download(url, path, tries=4):
 
 def cmd_extract(a):
     os.makedirs(a.outdir, exist_ok=True)
-    nochr_bed = os.path.join(a.outdir, ".bed_nochr.bed")
+    # one file per process: parallel workers sharing an outdir must not overwrite each other's bed
+    nochr_bed = os.path.join(a.outdir, f".bed_nochr.{os.getpid()}.bed")
     with open(a.bed) as f, open(nochr_bed, "w") as o:
         for line in f:
-            c, s, e = line.split("\t")[:3]
+            c, s, e = line.split()[:3]  # tolerate a bare 3-column bed (trailing newline)
             o.write(f"{c.replace('chr', '')}\t{s}\t{e}\n")
     samples = [l.strip() for l in open(a.samples) if l.strip()]
     t_start = time.time()

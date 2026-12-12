@@ -33,10 +33,12 @@ def load_truth(path):
     for line in open(path):
         if line.startswith("sample\t"):
             continue
-        smp, c, s, e, length, k, source, nt = line.rstrip("\n").split("\t")
+        f = line.rstrip("\n").split("\t")
+        smp, c, s, e, length, k, source, nt = f[:8]
+        paf = float(f[8]) if len(f) > 8 else float("nan")  # population AF (build_truth.py)
         if c in ("chrX", "chrY") or in_ig(c, int(s), int(e)):
             continue
-        t[smp].append((c, int(s), int(e), int(k), source, int(nt)))
+        t[smp].append((c, int(s), int(e), int(k), source, int(nt), paf))
         src[smp].add(source)
     return t, src
 
@@ -88,14 +90,14 @@ def main():
         for source in src_all[smp]:
             n_src[source] += 1
     for smp, events in truth.items():
-        for c, s, e, k, source, nt in set(events):
+        for c, s, e, k, source, nt, paf in set(events):
             carriers[source, c, s, e] += 1
     for smp, events in truth.items():
         if smp not in calls:
             continue
         losses = [c for c in calls[smp] if c[3] < 2]
         seen = set()
-        for c, s, e, k, source, nt in events:
+        for c, s, e, k, source, nt, paf in events:
             key = (source, c, s, e)
             if key in seen:
                 continue
@@ -103,8 +105,12 @@ def main():
             hit = any(overlaps((c, s, e), l) for l in losses)
             f = carriers[source, c, s, e] / n_src[source]
             fbin = "freq<5%" if f < 0.05 else "freq5-20%" if f < 0.2 else "freq>=20%"
-            for strat in (f"targets={tbin(nt)}", f"copies_lost={k}", fbin, "all",
-                          f"{fbin},targets={tbin(nt)}"):
+            strata = [f"targets={tbin(nt)}", f"copies_lost={k}", fbin, "all",
+                      f"{fbin},targets={tbin(nt)}"]
+            if paf == paf:  # population AF known: rare (<1%) deletions are their own group
+                pbin = "popAF<1%" if paf < 0.01 else "popAF1-5%" if paf < 0.05 else "popAF>=5%"
+                strata += [pbin, f"{pbin},targets={tbin(nt)}"]
+            for strat in strata:
                 sens[source, strat, "n"] += 1
                 sens[source, strat, "hit"] += hit
     for (source, strat, what), v in sorted(sens.items()):
@@ -112,12 +118,28 @@ def main():
             h = sens[source, strat, "hit"]
             rows.append((a.label, "sensitivity", source, strat, h, v, h / v if v else float("nan")))
     prec = collections.Counter()
+    # cohort frequency of a loss call: samples with a loss overlapping it reciprocally >= 50%
+    all_losses = collections.defaultdict(list)
+    for smp, cs in calls.items():
+        for c in cs:
+            if c[3] < 2:
+                all_losses[c[0]].append((c[1], c[2], smp))
+
+    def cohort_carriers(c):
+        n = set()
+        for s, e, smp in all_losses[c[0]]:
+            ov = min(e, c[2]) - max(s, c[1])
+            if ov > 0 and ov >= 0.5 * (c[2] - c[1]) and ov >= 0.5 * (e - s):
+                n.add(smp)
+        return len(n)
+
     for smp, cs in calls.items():
         if smp not in src_all:
             continue
         group = "hgsvc3_samples" if "hgsvc3" in src_all[smp] else "ont_only_samples"
         dels = truth_all.get(smp, [])
         for c in cs:
+            rare = c[3] < 2 and cohort_carriers(c) == 1  # singleton: <1% in a 200-sample cohort
             kind = "loss" if c[3] < 2 else "gain"
             prec[group, kind, "n"] += 1
             if kind == "loss":
@@ -125,11 +147,16 @@ def main():
                 prec[group, kind, "tp"] += tp
                 prec[group, f"loss,targets={tbin(c[5])}", "n"] += 1
                 prec[group, f"loss,targets={tbin(c[5])}", "tp"] += tp
+                if rare:  # loss seen in no other sample of the cohort
+                    prec[group, "loss,singleton", "n"] += 1
+                    prec[group, "loss,singleton", "tp"] += tp
+                    prec[group, f"loss,singleton,targets={tbin(c[5])}", "n"] += 1
+                    prec[group, f"loss,singleton,targets={tbin(c[5])}", "tp"] += tp
     for group in ("hgsvc3_samples", "ont_only_samples"):
         n, tp = prec[group, "loss", "n"], prec[group, "loss", "tp"]
         rows.append((a.label, "precision", group, "loss", tp, n, tp / n if n else float("nan")))
-        for b in ("1", "2", "3-5", "6+"):
-            k = f"loss,targets={b}"
+        for k in [f"loss,targets={b}" for b in ("1", "2", "3-5", "6+")] + ["loss,singleton"] + \
+                [f"loss,singleton,targets={b}" for b in ("1", "2", "3-5", "6+")]:
             n, tp = prec[group, k, "n"], prec[group, k, "tp"]
             rows.append((a.label, "precision", group, k, tp, n, tp / n if n else float("nan")))
         rows.append((a.label, "calls", group, "gain", "", prec[group, "gain", "n"], ""))
