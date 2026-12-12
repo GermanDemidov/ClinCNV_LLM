@@ -1,0 +1,2 @@
+2311e609a90addf538fbd8a737e523e4  bins_chr4_grch38_1kb_gc.bed.gz
+bb7a9a760dfdd301cb48f826f8f34fab  wgs199_chr4_grch38_1kb.cov.gz
