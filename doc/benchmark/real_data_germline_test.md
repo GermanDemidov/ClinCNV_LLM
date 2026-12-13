@@ -48,19 +48,19 @@ Every result is given twice:
 The true performance lies between the two numbers, probably closer to the second. For rare deletions in genomes, 12% of the
 long-read events showed no coverage change (5% in the HGSVC3 assemblies, which are of higher quality).
 
-## Rare deletions
+## Rare deletions\*\*
 
 ![Rare deletions found by ClinCNV, by size](images/real_data_germline_rare_deletions_by_size.png)
 
-Size is counted in exome targets (exome) or in 1 kb windows (genome). A deletion is counted only if it covers at least one
-whole target or window, because a deletion inside a target can't be measured by coverage.
+Size is counted in exome targets (exome) or in 1 kb windows (genome). Which long-read events were tested is explained in
+the footnote \*\* at the end.
 
 | Rare deletions found | Exome: all events | Exome: confirmed\* | Genome: all events | Genome: confirmed\* |
 |---|---|---|---|---|
 | ONT answer key | 301/507 (59%) | 300/403 (74%) | 2,124/2,444 (87%) | 2,105/2,152 (98%) |
 | HGSVC3 answer key | 21/37 (57%) | 21/35 (60%) | 726/845 (86%) | 720/799 (90%) |
 
-## Rare duplications
+## Rare duplications\*\*
 
 ![Rare duplications found by ClinCNV, by size](images/real_data_germline_rare_duplications_by_size.png)
 
@@ -78,14 +78,16 @@ ClinCNV reports every CNV it sees, common or rare. Most calls are common CNVs th
 filter on population frequency removes them. The numbers that matter for review are the **rare calls**: CNVs that ClinCNV
 sees in only one person of the cohort.
 
-| Per person (median) | Exome | Genome, chr1-5 |
+| Per person (median) | Exome (all chromosomes) | Genome (chromosomes 1-5 only) |
 |---|---|---|
 | All deletion calls | 77 | 463 |
 | All duplication calls | 26 | 204 |
 | Rare deletion calls | 10.5 | 18 |
 | Rare duplication calls | 9 | 13 |
 
-Chromosomes 1-5 are about a third of the genome, so a whole genome would give roughly three times the genome numbers.
+The genome numbers count calls on chromosomes 1-5 only; chrX is counted separately in the chrX section. Chromosomes 1-5 are
+about a third of the genome, so a whole genome would give roughly three times these numbers. The exome numbers cover all
+chromosomes, including X and Y.
 
 **How many calls are real** is measured in the people who have the most complete answer key (the HGSVC3 assemblies; 10 of the
 exomes and 33 of the genomes):
@@ -135,7 +137,7 @@ common and rare, with the same measure on chromosomes 1-5:
 |---|---|---|---|
 | Deletions | 54% (20,246/37,736) | 63% (278/442) | 49% (232/470) |
 | Duplications | 69% (753/1,096) | 84% (37/44) | 71% (40/56) |
-| Calls per person on chrX (deletions / duplications) | | 63 / 19 | 53 / 14 |
+| Calls per person on chrX outside the pseudoautosomal regions (deletions / duplications) | | 63 / 19 | 53 / 14 |
 
 chrX behaves like the other chromosomes. Men do a bit better, because a deletion in a man removes the only copy and the
 coverage drops to zero. Common CNVs are found less often than rare ones on every chromosome (54% against 98% for deletions):
@@ -201,6 +203,23 @@ An event is left out only if a one-copy deletion still measures **1.7 or more** 
 a two-copy deletion **1.4 or more**, or a duplication **2.3 or less** (less than 30% of the expected rise to 3). On chrX
 outside the pseudoautosomal regions, men have one normal copy and the same rule applies relative to 1 (0.7 and 1.3).
 These cutoffs were fixed before scoring and not tuned to ClinCNV. Code: `flag_truth_exome.py`, `flag_truth_wgs.py`.
+
+## \*\* Which deletions and duplications were tested
+
+A long-read event is tested only if coverage can measure it at all:
+
+- **Exomes:** the event must fully cover at least one exome target (179,000 targets, the capture regions with enough
+  coverage). An event that only partly overlaps a target, or lies between targets, is not tested. The smallest tested rare
+  deletion is 290 base pairs long.
+- **Genomes:** the event must fully cover at least one whole 1 kb window of the fixed genome grid (windows start every 1,000
+  base pairs; windows that are mostly unreadable sequence, more than 30% N, are left out). So every tested event is at least
+  1 kb long, but not every event longer than 1 kb is tested: an event of 1.0-2.0 kb that doesn't cover a whole window is left
+  out. The smallest tested rare deletion is 1,029 base pairs long.
+- The same rule applies to deletions and duplications, and to all chromosomes. Duplications come from Sniffles2 duplication
+  calls plus inserted sequence of at least 100 base pairs that copies the neighbouring DNA.
+- "Rare" means a population frequency below 1% in the long-read study.
+- A ClinCNV call counts as finding the event if it is a call of the same kind (loss or gain) in the same person that
+  overlaps the event by at least one base pair; breakpoints don't have to match.
 
 ## How to reproduce
 
