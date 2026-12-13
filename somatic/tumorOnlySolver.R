@@ -825,6 +825,21 @@ for (sam_no in 1:ncol(coverage.normalised)) {
   clonesForWGD = unique(local_purities[local_purities > 0 & local_purities < 1])
   if (length(clonesForWGD) == 0) clonesForWGD = 1
   if (opt$WGD) clonesForWGD = wgdCellFraction(clonesForWGD, wgdMainPurity)
+  # 1/1, 2/1 or 2/2 at the median coverage level: likelihoods of the three baselines given the final segments
+  baselineLine = tryCatch({
+    bafForModel = NULL
+    if (!is.null(baf_file)) {
+      bafForModel = baf_file[which(baf_file[,6] >= 30 & baf_file[,6] <= quantile(baf_file[,6], 0.975)),]
+      if (!startsWith(as.character(bafForModel[1,1]), "chr")) bafForModel[,1] = paste0("chr", bafForModel[,1])
+    }
+    baselineModelLine(coverage.normalised[,sam_no], localSds, bedFileFiltered, callsForWGD, bafForModel,
+                      left_borders, right_borders, ends_of_chroms,
+                      ifelse(is.null(baf_file), 0, proportion_homozygous_high), ifelse(is.null(baf_file), 0, proportion_homozygous_low),
+                      ifelse(is.null(baf_file), 0.5, proportion_heterozygous),
+                      list(event=opt$scoreS, unusual=opt$penaltyUnusualCN, higherCopy=opt$penaltyHigherCopy, clone=opt$clonePenalty),
+                      ifelse(opt$WGD, "2/2", ifelse(opt$triploid, "2/1", "1/1")))
+  }, error=function(e) paste("##Baseline likelihoods: NA (error:", conditionMessage(e), ")"))
+  print(baselineLine)
   wgdLine = tryCatch(wgdEvidenceLine(readSomaticSNVs(opt$bafFolder, sample_name), callsForWGD, clonesForWGD,
                                      bedFileFiltered, opt$WGD, paste0(sample_name, "_somatic.tsv")),
                      error=function(e) paste("##WGD evidence: NA (error:", conditionMessage(e), ")"))
@@ -842,7 +857,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
     paste("##quality used at final iteration:", threshold, collapse = " "), 
     paste("##was it outlier after clustering:", outliersByClustering[sam_no], collapse = " "),
     paste("##fraction of outliers:", round(median(vectorWithNumberOfOutliers), digits=3), collapse = " "),
-    wgdLine, triploidLine, somaticDenoiseLine), fileConn)
+    wgdLine, triploidLine, baselineLine, somaticDenoiseLine), fileConn)
   close(fileConn)
   found_CNVs_total[,10] = (format(as.numeric(found_CNVs_total[,10]), nsmall=3))
   found_CNVs_total[,11] = (format(as.numeric(found_CNVs_total[,11]), nsmall=3))

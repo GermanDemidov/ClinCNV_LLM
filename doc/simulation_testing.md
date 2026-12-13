@@ -101,6 +101,32 @@ homdels capped at purity 0.775, ...) the numbers were: tumor-normal CN correct
 94%, clonality MAE 0.039, every single-clone tumor with a spurious second
 clone; tumor-only precision 0.698.
 
+## Near-triploid tumors and the baseline test
+
+`--triploid-tumors K` makes the K tumors after the WGD ones near-triploid: tumor cells are 2/1 outside CNAs (no 1/1 region), CNAs change that state per haplotype (1/1, 2/0, 3/1, 2/2, 4/2, and the two-event 1/0, 3/2), possibly in a subclone; homozygous deletions and amplifications as usual; chrX/Y as in the normal. Somatic SNVs on the duplicated haplotype sit on both copies with probability `--wgd-pre-snv`. `truth_samples.tsv` has a `triploid` column.
+
+```
+python3 helper_scripts/simulate_cohorts.py --out tsim --n 10 --seed 5 --cohorts tumor_normal,tumor_only --wgd-tumors 3 --triploid-tumors 4 --somatic-snvs 300
+# each pair with --normalSample/--tumorSample (full pairs.txt), default, then --triploid for TN04-07 and --WGD for TN01-03
+```
+
+Share of clonal autosomal targets with the right total copy number (about 25 s per pair, on-target only):
+
+| tumor | type | purity | default | with flag | ploidy truth / default / flag | `##Baseline likelihoods` best |
+|---|---|---|---|---|---|---|
+| TN01 | WGD | 0.80 | 0.1% | 99.0% (`--WGD`) | 4.03 / 2.02 / 4.02 | 2/2 (1/1 +131) |
+| TN02 | WGD | 0.65 | 0.1% | 99.8% (`--WGD`) | 4.02 / 2.02 / 4.02 | 1/1 (2/2 +46) |
+| TN03 | WGD | 0.71 | 0.1% | 99.4% (`--WGD`) | 3.98 / 1.98 / 3.98 | 1/1 (2/2 +86) |
+| TN04 | triploid | 0.67 | 53.7% | 99.2% (`--triploid`) | 3.05 / 2.59 / 3.05 | 2/1 (next +3,474) |
+| TN05 | triploid | 0.59 | 62.0% | 99.7% (`--triploid`) | 3.02 / 3.28 / 3.01 | 2/1 (next +2,166) |
+| TN06 | triploid | 0.78 | 2.1% | 99.4% (`--triploid`) | 3.04 / 2.07 / 3.03 | 2/1 (next +3,296) |
+| TN07 | triploid | 0.86 | 3.7% | 99.8% (`--triploid`) | 3.06 / 2.13 / 3.06 | 2/1 (next +4,358) |
+| TN08 | diploid | 0.73 | 99.4% | | 2.03 / 2.04 | 1/1 (2/2 +201) |
+| TN09 | diploid | 0.85 | 100% | | 2.05 / 2.05 | 1/1 (2/2 +235) |
+| TN10 | diploid | 0.51 | 99.9% | | 2.02 / 2.02 | 1/1 (2/2 +46) |
+
+`--triploid` estimated the purity of the 2/1 cells as 0.675, 0.575, 0.775 and 0.825 (truth 0.673, 0.592, 0.777, 0.863). The `##Triploid evidence` warning did not fire in these pairs: tumor-normal mode had moved the baseline to a lower BAF-balanced level in all four, which the line reports instead.
+
 ## Whole genome duplication
 
 `--wgd-tumors K` makes the first K tumors of each somatic cohort tetraploid without any diploid region: tumor cells are 2/2 outside CNAs (chrX/Y doubled too). A fraction `--wgd-pre-fraction` (default 0.3) of the long CNAs happened before the doubling and is clonal (2/0, 4/0, 4/2); the others change one copy of the 2/2 genome (2/1, 3/2, 3/1, 4/2; never 1/1, which would be a diploid anchor) and can sit in a subclone. Homozygous deletions and amplifications are added as for the other tumors. `--somatic-snvs N` writes N somatic SNVs per tumor to `bafs/<tumor>_somatic.tsv`: 60% clonal, of which, in a WGD tumor, `--wgd-pre-snv` (default 0.5) arose before the doubling (on 2 copies of a 2/2 region), the rest subclonal. WGD tumors and somatic SNVs use their own random streams, so the rest of the cohort is the same as without these options. `truth_samples.tsv` has a `wgd` column.

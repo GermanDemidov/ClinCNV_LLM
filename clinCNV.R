@@ -159,7 +159,7 @@ option_list = list(
               help="The tumor has a whole genome duplication: its default state is 2/2 (tetraploid) instead of 1/1, so no diploid region is needed as an anchor. Only for one sample: needs --tumorSample (and --normalSample in tumor-normal mode). See doc/somatic_CNA_analysis.md, Whole genome duplication."),  
   
   make_option("--triploid", action="store_true", default=F, 
-              help="Tumor-only mode: the tumor's default state is 2/1 (triploid) instead of 1/1, so the median coverage level is taken as 3 copies with allelic imbalance. Purity of the 2/1 baseline is estimated from the BAF of the arms at that level. Use when the ##Triploid evidence line of a normal run suggests it. Only for one sample: needs --tumorSample. Not together with --WGD."),  
+              help="The tumor's default state is 2/1 (triploid) instead of 1/1, so the median coverage level is taken as 3 copies with allelic imbalance. Purity of the 2/1 baseline is estimated from the BAF of the arms at that level. Use when the ##Triploid evidence line of a normal run suggests it. Only for one sample: needs --tumorSample (and --normalSample in tumor-normal mode). Not together with --WGD."),  
   
   make_option("--notComplexTumor", action="store_true", default=F, 
               help="Sometimes some CNAs happen in the same region twice and leave the signature unrecognizable by simple models. Specify this flag if you don't want the 2nd CNAs to be recognized by ClinCNV."),  
@@ -250,12 +250,12 @@ if (opt$onlyTumor & !is.null(opt$tumorSample)) {
 }
 # --triploid: like --WGD, a decision about one tumor (tumor-only mode only)
 if (opt$triploid) {
-  if (!opt$onlyTumor) {
-    print("--triploid is available in tumor-only mode only (--onlyTumor).")
+  if (!opt$onlyTumor & (is.null(opt$tumor) | is.null(opt$tumorSample) | is.null(opt$normalSample))) {
+    print("--triploid needs --tumorSample and --normalSample (tumor-normal mode): the flag is set for one tumor at a time.")
     quit(status = 1)
   }
-  if (is.null(opt$wgdTumorOnlySample)) {
-    print("--triploid needs --tumorSample: the flag is set for one tumor at a time.")
+  if (opt$onlyTumor & is.null(opt$wgdTumorOnlySample)) {
+    print("--triploid needs --tumorSample (tumor-only mode): the flag is set for one tumor at a time.")
     quit(status = 1)
   }
   if (opt$WGD) {
@@ -288,6 +288,7 @@ setwd(opt$folderWithScript)
 source(paste0(opt$folderWithScript, "/generalHelpers.R"))
 source(paste0(opt$folderWithScript, "/somatic/wgdEvidence.R"))
 source(paste0(opt$folderWithScript, "/somatic/triploidBaseline.R"))
+source(paste0(opt$folderWithScript, "/somatic/baselineModel.R"))
 # header line written into somatic outputs when --denoise is used (NULL = no line)
 somaticDenoiseLine = NULL
 

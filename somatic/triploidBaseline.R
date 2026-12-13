@@ -99,3 +99,19 @@ triploidEvidenceLine <- function(check, baselineMoved, triploidMode, P) {
   }
   line
 }
+
+# Tumor-normal state table with a 2/1 default (columns as datasetOfPuritiesCopies in somaticSolver.R, plus the
+# haplotype copies hapA, hapB): state (coverage in diploid units), major/minor copy number, expected allele
+# dosages for the BAF, purity (cell fraction of the clone), second-event columns (unused here).
+triploidStatesTN <- function(purityGrid, P, maxCN) {
+  st = triploidStates(purityGrid, P, TRUE)
+  keep = which((st$hapA + st$hapB) <= maxCN)
+  keep = keep[keep > 2]
+  dos = triploidAlleleDosages(st$hapA[keep], st$hapB[keep], st$purity[keep], P)
+  body = cbind(pmax(st$cn[keep], 0.0001), st$major[keep], st$minor[keep], dos$A, dos$B, st$purity[keep], 1, 1, 0, st$hapA[keep], st$hapB[keep])
+  body = body[order(body[,1]), , drop=F]
+  defaults = rbind(c(2, 2, 1, 1 + P, 1, 0, 1, 1, 0, 2, 1), c(1, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0))
+  result = rbind(defaults, body)
+  colnames(result) = c("state", "major_cn", "minor_cn", "major_BAF", "minor_BAF", "purity", "major_cn_second", "minor_cn_second", "purity_second", "hapA", "hapB")
+  result
+}
