@@ -189,6 +189,68 @@ Machines used:
 Memory grows roughly in proportion to the number of windows. A whole-genome cohort of 200 at 1 kb resolution therefore needs a
 large-memory machine, or can be called in groups of chromosomes (as done here) on a 32 GB computer.
 
+## How precise are the breakpoints
+
+Measured on the rare events that ClinCNV found (the same events as in the sensitivity results above). When one CNV is split
+into several calls, the outermost call ends are used. In the plots, minus means the call stops inside the event (too short)
+and plus means it reaches beyond it (too long).
+
+**Exomes.** There is no coverage between targets, so a breakpoint can only be placed at a target. The expected breakpoints
+are therefore the first and the last target lying fully inside the long-read event, and the error is counted in targets.
+87% of deletion breakpoints and 82% of duplication breakpoints sit exactly on the expected target; 96% and 91% are within
+one target. When deletion calls are off, they are mostly one target too long. When duplication calls are off, they are mostly
+too short (14% of duplication breakpoints), usually because a large duplication was found only in part.
+
+![Exome breakpoint error in targets](images/real_data_germline_breakpoints_exome.png)
+
+**Genomes, events up to 5 kb: distance in base pairs.** Coverage is counted in 1 kb windows, so a call can only start or
+end at a window border, and even a perfect call can be up to 1 kb off. The median error is 260 bp for deletions and 370 bp for
+duplications; 96% of deletion and 93% of duplication breakpoints are within 1 kb of the long-read breakpoint.
+
+![Genome breakpoint error for events up to 5 kb](images/real_data_germline_breakpoints_genome_up_to_5kb.png)
+
+**Genomes, events above 5 kb: error as a share of the event length.** The median error is 3.2% of the event length for
+deletions and 2.2% for duplications; 91% of deletion and 78% of duplication breakpoints are within 10%. In base pairs these
+breakpoints are as close as those of the short events (median 260 and 370 bp), so the window size, not the event size, sets
+the precision. Large duplications are more often split into several calls (12% of their breakpoints) or found only in part,
+which gives the tail beyond 25%.
+
+![Genome breakpoint error for events above 5 kb](images/real_data_germline_breakpoints_genome_above_5kb.png)
+
+## What separates real calls from false ones
+
+We compared confirmed and unconfirmed deletion calls in the people with the HGSVC3 answer key, the same calls as in the
+precision table above (exome: 848 calls, 105 rare; genome, chr1-5: 18,320 calls, 858 rare). "Unconfirmed" includes real
+CNVs that the long-read answer key misses, so the differences below are, if anything, underestimated.
+
+The **separation** column says how well a value tells the two groups apart: it is the chance that a random confirmed call has
+a better value than a random unconfirmed one. 0.5 is a coin flip, 1 is perfect, and below 0.5 the value points the wrong
+way. ClinCNV reports the score (log-likelihood), the number of targets or 1 kb windows, the length and a q-value per call;
+the score per target (exome) or per kb (genome) is the score divided by the size.
+
+| Value | Exome, rare calls: median confirmed / unconfirmed | Separation | Genome, rare calls: median confirmed / unconfirmed | Separation | Separation, all calls (exome / genome) |
+|---|---|---|---|---|---|
+| Length | 6,462 / 270 bp | 0.78 | 3,000 / 2,000 bp | 0.60 | 0.77 / 0.45 |
+| Score | 49 / 26 | 0.78 | 86 / 30 | 0.74 | 0.67 / 0.61 |
+| Score per target (exome) or per kb (genome) | 25 / 22 | 0.56 | 31 / 22 | 0.67 | 0.41 / 0.63 |
+| q-value (lower is better) | 0 / 0.00008 | 0.60 | 0 / 0.00001 | 0.71 | 0.57 / 0.83 |
+
+![Share of confirmed rare calls by score, score per size, q-value and length](images/real_data_germline_true_vs_false_calls.png)
+
+- **Exomes: unconfirmed calls are short.** 60% of unconfirmed rare calls cover a single target (median 270 bp), against 20%
+  of confirmed ones. The score and the length separate them about equally well. The **score per target does not help**: a
+  single target with a strong drop gets as high a score per target as a real deletion over many targets.
+- **Genomes: the score separates best among rare calls**, the score per kb slightly less. The highest 20% of score per kb are
+  confirmed less often (53%) than the next group (75%), because about half of them are short homozygous calls.
+- **The q-value is the best filter for all genome calls** (separation 0.83). It measures how far the person is from the rest
+  of the cohort in that region, so it is high in common, polymorphic regions. Keeping genome calls with q ≤ 0.01 keeps 41% of
+  calls and 80% of the confirmed ones, and raises precision from 33% to 64%. Among rare calls almost all q-values are already
+  tiny: q ≤ 0.01 removes 13% of rare genome calls but only 1% of the confirmed ones (precision 52% to 58%). In exomes the
+  q-value helps little (all calls: 29% to 33% precision, at the cost of 44% of the confirmed calls).
+- **Homozygous deletion calls (copy number 0) are confirmed much less often.** Rare genome calls: 10% of 145 homozygous calls
+  against 60% of 713 one-copy calls; all exome calls: 19% against 41%. Dropping rare homozygous genome calls would raise
+  precision from 52% to 60% while losing 3% of the confirmed calls. We have not yet checked why these calls are unconfirmed.
+
 ## \* How "confirmed by coverage" is decided
 
 Only events with practically no coverage change are left out; weak or partial signals stay in the answer key as events
@@ -255,4 +317,5 @@ A long-read event is tested only if coverage can measure it at all:
 
 Coverage, answer keys and scoring: `helper_scripts/real_data/` (`kg_exome_coverage.py`, `kg_wgs_coverage.sh`,
 `build_truth.py`, `build_dup_truth.py`, `flag_truth_exome.py`, `flag_truth_wgs.py`, `score_germline.py`,
-`threshold_sweep.py`, `score_chrx.py`). Figures: `helper_scripts/real_data/germline_report_figures.py`.
+`threshold_sweep.py`, `score_chrx.py`, `breakpoint_accuracy.py`, `call_features.py`). Figures:
+`helper_scripts/real_data/germline_report_figures.py`, `breakpoint_figures.py`, `fp_figure.py`.
