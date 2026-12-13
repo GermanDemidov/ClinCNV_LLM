@@ -14,6 +14,27 @@ somaticCalling <- function(matrixOfLogFold) {
     sampleInOfftarget = F
     local_datasetOfPuritiesCopies = datasetOfPuritiesCopies
     local_datasetOfPuritiesCopiesForFinal = datasetOfPuritiesCopiesForFinalIteration
+    # --triploid: 2/1 default state; purity P of the 2/1 cells from the BAF of the arms at the median level
+    triploidPurity = NA
+    baselineMovedTN = F
+    if (opt$triploid) {
+      triploidPurity = 1
+      bafOfPair = tryCatch({
+        tumorNamesForTriploid = sapply(1:length(allowedChromsBaf), function(i) {strsplit(names(allowedChromsBaf)[i], split="-")[[1]][1]})
+        bAlleleFreqsAllSamples[[which(tumorNamesForTriploid == strsplit(sample_name, split="-")[[1]][1])]][[strsplit(sample_name, split="-")[[1]][1]]]
+      }, error=function(e) NULL)
+      if (!is.null(bafOfPair) && nrow(bafOfPair) > 0) {
+        checkForPurity = triploidBaselineCheck(bafOfPair, matrixOfLogFold[,sam_no], bedFileForCluster, left_borders, right_borders, ends_of_chroms)
+        if (!is.na(checkForPurity$purity)) triploidPurity = checkForPurity$purity
+      } else {
+        print("--triploid: no BAF of the pair, purity of the 2/1 cells set to 1")
+      }
+      purityGridTriploid = seq(from=opt$minimumClone, to=100.1, by=opt$purityStep) / 100
+      triploidPurity = purityGridTriploid[which.min(abs(purityGridTriploid - max(triploidPurity, opt$minimumPurity / 100)))]
+      print(paste("--triploid: purity of the 2/1 baseline cells", triploidPurity))
+      local_datasetOfPuritiesCopies = triploidStatesTN(purityGridTriploid, triploidPurity, opt$maximumSomaticCN)
+      local_datasetOfPuritiesCopiesForFinal = local_datasetOfPuritiesCopies
+    }
     
     germline_sample_no = which(colnames(tmpNormal) == strsplit(colnames(matrixOfLogFold)[sam_no], split="-")[[1]][2])
     germline_sample_name = colnames(tmpNormal)[germline_sample_no]
@@ -65,7 +86,7 @@ somaticCalling <- function(matrixOfLogFold) {
       while(T) {
         #### CORRECTION - IF THE SAMPLE HAS TOO MANY CNAS, WE EXPECT SOME SHIFT THERE
         if (!finalIteration) {
-          if (frameworkDataTypes == "covdepthBAF" & germline_sample_name %in% normalNames) {
+          if (!opt$triploid & frameworkDataTypes == "covdepthBAF" & germline_sample_name %in% normalNames) {
             sampleName2 <- strsplit(colnames(matrixOfLogFold)[sam_no], split="-")[[1]][1]
             tumorNames = sapply(1:length(allowedChromsBaf), function(i) {strsplit(names(allowedChromsBaf)[i], split="-")[[1]][1]})
             position <- which(tumorNames == sampleName2)
@@ -94,6 +115,7 @@ somaticCalling <- function(matrixOfLogFold) {
                 shiftOfCoverage = 0
               }
               if (length(shiftOfCoverage) == 1) {
+                if (!is.na(shiftOfCoverage) && shiftOfCoverage != 0) baselineMovedTN = T
                 matrixOfLogFold[,sam_no] = matrixOfLogFold[,sam_no] - shiftOfCoverage
                 if (sampleInOfftarget)
                   matrixOfLogFoldOff[,sam_no_off] = matrixOfLogFoldOff[,sam_no_off] - shiftOfCoverage
@@ -132,6 +154,10 @@ somaticCalling <- function(matrixOfLogFold) {
         local_copy_numbers_used_major_second <- local_datasetOfPuritiesCopies[,7]
         local_copy_numbers_used_minor_second <- local_datasetOfPuritiesCopies[,8]
         local_purities_second <- local_datasetOfPuritiesCopies[,9]
+        if (opt$triploid) {
+          local_hapA <- local_datasetOfPuritiesCopies[,10]
+          local_hapB <- local_datasetOfPuritiesCopies[,11]
+        }
         
         # PART FOR MATRIX OF CLONALITY (ONLY 2 CLONES)
         uniqueLocalPurities = unique(local_purities)
@@ -203,6 +229,10 @@ somaticCalling <- function(matrixOfLogFold) {
           local_copy_numbers_used_major_second <- local_copy_numbers_used_major_second[-blocked_states_global]
           local_copy_numbers_used_minor_second <- local_copy_numbers_used_minor_second[-blocked_states_global]
           local_purities_second <- local_purities_second[-blocked_states_global]
+          if (opt$triploid) {
+            local_hapA <- local_hapA[-blocked_states_global]
+            local_hapB <- local_hapB[-blocked_states_global]
+          }
         }
         
         #matrix_of_likeliks <- form_matrix_of_likeliks_one_sample(1,  matrixOfLogFoldCorrectedSmall[,sam_no], localSds, log2(local_cn_states/2))
@@ -553,11 +583,15 @@ somaticCalling <- function(matrixOfLogFold) {
             
             # BLOCK WITH PENALTIES
             # penalties start above one extra copy of the default state (3 copies, with --WGD 5)
-            copy_numbers_for_penalties = (2 * wgdBaseline + 1) - (local_copy_numbers_used_major + local_copy_numbers_used_minor)
+            copy_numbers_for_penalties = ifelse(opt$triploid, 4, 2 * wgdBaseline + 1) - (local_copy_numbers_used_major + local_copy_numbers_used_minor)
             copy_numbers_for_penalties[which(copy_numbers_for_penalties > 0)] = 0
             penalties = penaltyForHigherCN * abs(copy_numbers_for_penalties)
             # prior against states that need two independent events (e.g. 3/2), also used in the clone search below
-            penalties = penalties + opt$penaltyUnusualCN * unusualCopyNumberStates(local_copy_numbers_used_major, local_copy_numbers_used_minor, wgdBaseline)
+            if (opt$triploid) {
+              penalties = penalties + opt$penaltyUnusualCN * triploidUnusualStates(local_hapA, local_hapB)
+            } else {
+              penalties = penalties + opt$penaltyUnusualCN * unusualCopyNumberStates(local_copy_numbers_used_major, local_copy_numbers_used_minor, wgdBaseline)
+            }
             priorPenaltiesOfStates = penalties
 
             # same as sweep(toyMatrixOfLikeliks, 2, ..., FUN="+")
@@ -623,7 +657,7 @@ somaticCalling <- function(matrixOfLogFold) {
                   reverseFunctionUsedToTransform = function(x, chroms) {return(2 ** (x + 1))}
                 }
                 # --WGD: IGV tracks show the average copy number over all cells (CN_change of the output)
-                igvScale = ifelse(opt$WGD, 1 + max(c(0, local_purities)), 1)
+                igvScale = ifelse(opt$WGD, 1 + max(c(0, local_purities)), ifelse(opt$triploid, (2 + triploidPurity) / 2, 1))
                 reverseFunctionForIGV = function(x, chroms) {return(igvScale * reverseFunctionUsedToTransform(x, chroms))}
                 outputSegmentsAndDotsFromListOfCNVs(toyBedFile, found_CNVs, start, end, outputFileNameCNVs, 
                                                     outputFileNameDots, sample_name, toyLogFoldChange, reverseFunctionForIGV, local_cn_states * igvScale, toySds, outputQCFailed)
@@ -826,6 +860,7 @@ somaticCalling <- function(matrixOfLogFold) {
       if (nrow(found_CNVs_total) > 0){
         for (i in 1:nrow(found_CNVs_total)) {
           defaultCN = 2 * (1 + wgdMainPurity)
+          if (opt$triploid) defaultCN = 2 + triploidPurity
           if (found_CNVs_total[i,1] %in% c("chrX", "chrY") & genderOfSamples[germline_sample_no] == "M") {
             defaultCN = 1 * (1 + wgdMainPurity)
           }
@@ -930,6 +965,10 @@ somaticCalling <- function(matrixOfLogFold) {
           found_CNVs_total[,6] = round(wgdCellFraction(as.numeric(found_CNVs_total[,6]), wgdMainPurity), 3)
           found_CNVs_total[,13] = round(wgdCellFraction(as.numeric(found_CNVs_total[,13]), wgdMainPurity), 3)
         }
+        if (opt$triploid) {
+          # CN_change as the average copy number over all cells (the model counts 2 at the 2/1 level)
+          found_CNVs_total[,7] = round(as.numeric(found_CNVs_total[,7]) * (2 + triploidPurity) / 2, 3)
+        }
         colnamesForFutureMatrix = c(colnamesForFutureMatrix[1:3], "tumor_CN_change", "state", colnamesForFutureMatrix[4:length(colnamesForFutureMatrix)])
         found_CNVs_total = cbind(found_CNVs_total[,1:3,drop=F], tumor_cn_change, states_for_report, found_CNVs_total[,4:ncol(found_CNVs_total),drop=F],
                                  matrix(CIsOnTarget[,3:2,drop=F], ncol=2), matrix(CIsOnTargetOff[,3:2,drop=F], ncol=2), snvUpperAndBottom, BAFsignature[,3,drop=F], format(round(overallPvalues,5), scientific = F))
@@ -949,6 +988,9 @@ somaticCalling <- function(matrixOfLogFold) {
         ploidyEst = round(2 + (2 * (1 + wgdMainPurity) * 2 ** median(matrixOfLogFold[which(!bedFileForCluster[,1] %in% c("chrX", "chrY")),sam_no]) - 2) / ifelse(wgdMainPurity == 0, 1, wgdMainPurity), 4)
         reportedClonalities = wgdCellFraction(reportedClonalities, wgdMainPurity)
       }
+      if (opt$triploid) {
+        ploidyEst = round(2 + ((2 + triploidPurity) * 2 ** median(matrixOfLogFold[which(!bedFileForCluster[,1] %in% c("chrX", "chrY")),sam_no]) - 2) / triploidPurity, 4)
+      }
       estimatedFDR = ifelse(QC_value == "NA", "NA", round(QC_value, 5))
       # whole genome duplication evidence (somatic SNVs are read only here, they are never used for calling)
       tumorNameForSNVs = strsplit(sample_name, split="-")[[1]][1]
@@ -962,7 +1004,32 @@ somaticCalling <- function(matrixOfLogFold) {
                                          bedFileForCluster, opt$WGD, paste0(tumorNameForSNVs, "_somatic.tsv")),
                          error=function(e) paste("##WGD evidence: NA (error:", conditionMessage(e), ")"))
       print(wgdLine)
-      writeLines(c(paste0("##ANALYSISTYPE=CLINCNV_TUMOR_NORMAL_PAIR"), paste0( "##", clincnvVersion), paste0("##Analysis finished on: ", Sys.time()),  paste0("##estimated fdr: ", estimatedFDR), paste0("##gender of sample: ", genderOfSamples[germline_sample_no]), paste0("##ploidy: ", ploidyEst), paste0("##clonality by BAF (if != 1): ", paste(round(reportedClonalities, digits=3), collapse=";"), collapse = " "), wgdLine, somaticDenoiseLine), fileConn)     
+      # 2/1 baseline check and likelihoods of 1/1, 2/1 and 2/2 baselines (somatic SNVs add their VAF peaks)
+      bafOfPairForCheck = tryCatch({
+        tumorNamesForCheck = sapply(1:length(allowedChromsBaf), function(i) {strsplit(names(allowedChromsBaf)[i], split="-")[[1]][1]})
+        bAlleleFreqsAllSamples[[which(tumorNamesForCheck == tumorNameForSNVs)]][[tumorNameForSNVs]]
+      }, error=function(e) NULL)
+      triploidCheckTN = NULL
+      if (!is.null(bafOfPairForCheck) && nrow(bafOfPairForCheck) > 0) {
+        triploidCheckTN = tryCatch(triploidBaselineCheck(bafOfPairForCheck, matrixOfLogFold[,sam_no], bedFileForCluster, left_borders, right_borders, ends_of_chroms), error=function(e) NULL)
+      }
+      triploidLine = triploidEvidenceLine(triploidCheckTN, baselineMovedTN, opt$triploid, triploidPurity)
+      print(triploidLine)
+      baselineLine = tryCatch({
+        bafForModel = NULL
+        if (!is.null(bafOfPairForCheck) && nrow(bafOfPairForCheck) > 0) {
+          bafForModel = bafOfPairForCheck[which(bafOfPairForCheck[,6] >= 30 & bafOfPairForCheck[,6] <= quantile(bafOfPairForCheck[,6], 0.975)),]
+        }
+        # log2 ratio -> square-root scale of the tumor-only model: sqrt(2^x); its error from the log2 sd
+        coverageForModel = sqrt(2 ** matrixOfLogFold[,sam_no])
+        sdsForModel = localSds * log(2) / 2 * coverageForModel
+        baselineModelLine(coverageForModel, sdsForModel, bedFileForCluster, callsForWGD, bafForModel,
+                          left_borders, right_borders, ends_of_chroms, 0, 0, ifelse(exists("multiplierOfSNVsDueToMapping"), multiplierOfSNVsDueToMapping, 0.5),
+                          list(event=opt$scoreS, unusual=opt$penaltyUnusualCN, higherCopy=opt$penaltyHigherCopy, clone=opt$clonePenalty, halfClone=opt$clonePenalty),
+                          ifelse(opt$WGD, "2/2", ifelse(opt$triploid, "2/1", "1/1")), readSomaticSNVs(opt$bafFolder, tumorNameForSNVs))
+      }, error=function(e) paste("##Baseline likelihoods: NA (error:", conditionMessage(e), ")"))
+      print(baselineLine)
+      writeLines(c(paste0("##ANALYSISTYPE=CLINCNV_TUMOR_NORMAL_PAIR"), paste0( "##", clincnvVersion), paste0("##Analysis finished on: ", Sys.time()),  paste0("##estimated fdr: ", estimatedFDR), paste0("##gender of sample: ", genderOfSamples[germline_sample_no]), paste0("##ploidy: ", ploidyEst), paste0("##clonality by BAF (if != 1): ", paste(round(reportedClonalities, digits=3), collapse=";"), collapse = " "), wgdLine, triploidLine, baselineLine, somaticDenoiseLine), fileConn)     
       close(fileConn)
       
       if(opt$debug) {

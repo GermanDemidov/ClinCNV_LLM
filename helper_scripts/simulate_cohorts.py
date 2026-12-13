@@ -359,13 +359,66 @@ def add_somatic_wgd(normal, name, chroms, chrom_idx, rng, args):
     return t, purity, len(fractions), fractions
 
 
+def add_somatic_triploid(normal, name, chroms, chrom_idx, rng, args):
+    """Near-triploid tumor: every tumor cell is 2/1 outside CNAs (hapA has 2 copies), no 1/1 region.
+
+    CNAs change the 2/1 state per haplotype: 1/1 (loss of a hapA copy), 2/0 (loss of hapB, LOH),
+    3/1 and 2/2 (gain of one haplotype), 4/2 (doubling), 1/0 and 3/2 (two events); they can be
+    subclonal. chrX/chrY are left as in the normal (evaluate autosomes only).
+    hapA/hapB are expected copies over all cells."""
+    t = Sample(name, normal.sex, len(chroms))
+    t.hapA, t.hapB = normal.hapA.copy(), normal.hapB.copy()
+    t.events = list(normal.events)
+    free = normal.free.copy()
+    for ev in normal.events:
+        free[ev[1]] = False
+    purity = round(float(rng.uniform(args.min_purity, args.max_purity)), 3)
+    fractions = [purity]
+    if rng.random() < 0.5:
+        fractions.append(round(purity * float(rng.uniform(0.35, 0.65)), 3))
+    auto = np.zeros(len(chroms), bool)
+    for c in AUTOSOMES:
+        auto[chrom_idx.get(c, [])] = True
+    base = auto & free
+    t.hapA[base] = (1 - purity) * 1 + purity * 2
+    t.hapB[base] = (1 - purity) * 1 + purity * 1
+    n_events = int(rng.integers(args.min_long, args.max_long + 1))
+    for _ in range(n_events):
+        mb = rng.uniform(2, 20)
+        length = max(int(mb * 1e6 / args.spacing), 15)
+        a, b = [(1, 1), (1, 1), (2, 0), (2, 0), (3, 1), (2, 2), (2, 2), (4, 2), (1, 0), (3, 2)][rng.integers(10)]
+        clone = 1 if (len(fractions) == 2 and rng.random() < 0.4 and (a, b) != (4, 2)) else 0
+        f = fractions[clone]
+        seg = pick_segment(free, chrom_idx, AUTOSOMES, length, rng)
+        if seg is None:
+            continue
+        t.hapA[seg] = (1 - purity) * 1 + (purity - f) * 2 + f * a
+        t.hapB[seg] = (1 - purity) * 1 + (purity - f) * 1 + f * b
+        t.events.append(("somatic", seg, max(a, b), min(a, b), f, clone))
+    for _ in range(2):  # homozygous deletions, clonal
+        seg = pick_segment(free, chrom_idx, AUTOSOMES, int(rng.integers(10, 16)), rng)
+        if seg is not None:
+            t.hapA[seg] = t.hapB[seg] = 1 - purity
+            t.events.append(("somatic", seg, 0, 0, purity, 0))
+    for _ in range(2):  # high-copy amplifications of hapA, clonal
+        cn = int(rng.integers(10, 15))
+        seg = pick_segment(free, chrom_idx, AUTOSOMES, int(rng.integers(10, 16)), rng)
+        if seg is not None:
+            t.hapA[seg] = (1 - purity) + purity * (cn - 1)
+            t.hapB[seg] = (1 - purity) + purity * 1
+            t.events.append(("somatic", seg, cn - 1, 1, purity, 0))
+    t.triploid = True
+    return t, purity, len(fractions), fractions
+
+
 def somatic_state(tumor, purity, fractions):
     """Per target: (cell fraction, major, minor) of the tumor clone state used to
     place somatic SNVs; targets without a CNA get the baseline (1/1, or 2/2 if WGD)."""
     n = len(tumor.hapA)
     wgd = getattr(tumor, "wgd", False)
+    tri = getattr(tumor, "triploid", False)
     f = np.full(n, purity)
-    a = np.full(n, 2 if wgd else 1)
+    a = np.full(n, 2 if (wgd or tri) else 1)
     b = np.full(n, 2 if wgd else 1)
     for origin, seg, major, minor, frac, clone in tumor.events:
         if origin == "somatic":
@@ -387,6 +440,7 @@ def write_somatic_snvs(path, tumor, purity, fractions, chroms, starts, depth, rn
     idx = np.sort(rng.choice(n, k, replace=False))
     f_ev, a_ev, b_ev = somatic_state(tumor, purity, fractions)
     wgd = getattr(tumor, "wgd", False)
+    tri = getattr(tumor, "triploid", False)
     auto = np.isin(chroms[idx], AUTOSOMES)
     with open(path, "w") as fh:
         for j, i in enumerate(idx):
@@ -399,7 +453,12 @@ def write_somatic_snvs(path, tumor, purity, fractions, chroms, starts, depth, rn
             r = rng.random()
             if r < 0.6:  # clonal
                 cells = purity
-                if wgd:
+                if tri and on_a and copies == 2 and f_ev[i] >= purity:
+                    # the 2 copies of hapA came from one duplication: earlier SNVs sit on both
+                    m = 2 if rng.random() < args.wgd_pre_snv else 1
+                elif tri:
+                    m = 1
+                elif wgd:
                     if rng.random() < args.wgd_pre_snv:
                         m = min(copies, 2) if copies <= 2 else (copies if f_ev[i] >= purity and copies % 2 == 0 else 2)
                     else:
@@ -408,7 +467,7 @@ def write_somatic_snvs(path, tumor, purity, fractions, chroms, starts, depth, rn
                     m = copies if (copies > 1 and rng.random() < 0.5) else 1
                 # an SNV in a subclonal CNA region: the CNA cells carry 'copies', others the baseline
                 if f_ev[i] < purity:
-                    base = 2 if wgd else 1
+                    base = 2 if (wgd or (tri and on_a)) else 1
                     mut = (purity - f_ev[i]) * min(m, base) + f_ev[i] * min(m, copies)
                 else:
                     mut = cells * m
@@ -507,8 +566,9 @@ def write_baf(path, sample, germline, snvs, chroms, starts, depth, rng, het_bala
 
 def write_truth(folder, chroms, starts, ends, rows, samples_rows):
     with open(os.path.join(folder, "truth_samples.tsv"), "w") as fh:
-        fh.write("sample\tsex\tpurity\tn_clones\tcell_fractions\tpaired_normal\twgd\n")
+        fh.write("sample\tsex\tpurity\tn_clones\tcell_fractions\tpaired_normal\twgd\ttriploid\n")
         for r in samples_rows:
+            r = tuple(r) + (0,) * (8 - len(r))
             fh.write("\t".join(map(str, r)) + "\n")
     with open(os.path.join(folder, "truth_cnvs.tsv"), "w") as fh:
         fh.write("sample\tchr\tstart\tend\tn_targets\torigin\tmajor_cn\tminor_cn\t"
@@ -602,6 +662,8 @@ def main():
     ap.add_argument("--cohorts", default="germline,tumor_normal,tumor_only")
     ap.add_argument("--wgd-tumors", type=int, default=0,
                     help="the first K tumors of each somatic cohort are tetraploid (whole genome doubling, no diploid region)")
+    ap.add_argument("--triploid-tumors", type=int, default=0,
+                    help="the tumors right after the WGD ones (K of them) of each somatic cohort are near-triploid: 2/1 baseline, no 1/1 region")
     ap.add_argument("--wgd-pre-fraction", type=float, default=0.3,
                     help="fraction of CNAs of a WGD tumor that happened before the doubling (2/0, 4/0, 4/2)")
     ap.add_argument("--wgd-pre-snv", type=float, default=0.5,
@@ -742,19 +804,22 @@ def main():
             if i <= args.wgd_tumors:
                 wrng = np.random.default_rng([args.seed, 11, i, 0 if mode == "tumor_normal" else 1])
                 tum, pur, ncl, fr = add_somatic_wgd(nrm, tum.name, chroms, chrom_idx, wrng, args)
+            elif i <= args.wgd_tumors + args.triploid_tumors:
+                trng = np.random.default_rng([args.seed, 17, i, 0 if mode == "tumor_normal" else 1])
+                tum, pur, ncl, fr = add_somatic_triploid(nrm, tum.name, chroms, chrom_idx, trng, args)
             normals.append(nrm)
             tumors.append(tum)
             snvs = make_snvs(n, rng, args.snv_rate)
             if mode == "tumor_normal":
                 write_baf(os.path.join(d, "bafs", nrm.name + ".tsv"), nrm, nrm, snvs, chroms, starts, depth(), rng, args.het_balance)
             write_baf(os.path.join(d, "bafs", tum.name + ".tsv"), tum, nrm, snvs, chroms, starts, depth(), rng, args.het_balance)
-            sample_rows.append((nrm.name, nrm.sex, 0, 0, "", "", 0))
+            sample_rows.append((nrm.name, nrm.sex, 0, 0, "", "", 0, 0))
             if args.somatic_snvs > 0:
                 srng = np.random.default_rng([args.seed, 13, i, 0 if mode == "tumor_normal" else 1])
                 write_somatic_snvs(os.path.join(d, "bafs", tum.name + "_somatic.tsv"), tum, pur, fr,
                                    chroms, starts, float(srng.uniform(args.min_depth, args.max_depth)), srng, args)
             sample_rows.append((tum.name, tum.sex, pur, ncl, ";".join(map(str, fr)), nrm.name,
-                                1 if getattr(tum, "wgd", False) else 0))
+                                1 if getattr(tum, "wgd", False) else 0, 1 if getattr(tum, "triploid", False) else 0))
             truth_rows += [(nrm.name, e) for e in nrm.events]
             truth_rows += [(tum.name, e) for e in tum.events]
         if args.somatic_noise_factors > 0 or args.tumor_batch_sd > 0:
