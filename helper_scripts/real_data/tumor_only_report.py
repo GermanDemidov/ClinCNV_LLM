@@ -285,6 +285,59 @@ def array_allele_specific(seg, probes, ploidy, purity=1.0, het_ref=None):
     return seg
 
 
+def call_colour(kind, p):
+    """IGV .seg colours, as in ClinCNV's tracks: gains blue, losses red, copy-neutral LOH grey; darker = larger
+    cell fraction (clonality) p."""
+    import matplotlib.pyplot as plt
+    cmap = {"gain": plt.cm.Blues, "loss": plt.cm.Reds, "loh": plt.cm.Greys}[kind]
+    return cmap(0.3 + 0.7 * min(1.0, max(0.0, p)))
+
+
+def draw_raw_cn(axis, py, y, called, df, base, off):
+    """Coverage of one tumor as raw copy number (2 x ratio to the regions outside calls, not corrected for ploidy) and
+    the calls at the raw levels they predict: a CNA with major/minor allele M/m in a fraction p of the cells, on a
+    baseline B1/B2 (total B), sits at 2 ((1 - p) B + p (M + m)) / B, its alleles at 2 ((1 - p) Bi + p M) / B and
+    2 ((1 - p) Bj + p m) / B. Thick line: total, thin: major allele, dashed: minor allele; colour: gain blue,
+    loss red, copy-neutral LOH grey, darker for larger clonality p."""
+    bt = float(sum(base))
+    yc = y - (np.median(y[~called]) if (~called).sum() > 1000 else np.median(y))
+    axis.scatter(py, np.clip(2 * 2 ** yc, 0, 6.2), s=0.6, c="#9aa0a6", alpha=0.25, lw=0, rasterized=True)
+    for lv in sorted(set([2.0, 2 * base[0] / bt, 2 * base[1] / bt])):
+        axis.axhline(lv, color="#bbb", lw=0.7, zorder=0)
+    for r in df.itertuples():
+        p = min(1.0, max(0.0, r.Purity))
+        st, en = off[r.chr] + r.start, off[r.chr] + r.end
+        hi, lo = max(r._6, r._7), min(r._6, r._7)
+        col = call_colour("gain" if hi + lo > bt else "loss" if hi + lo < bt else "loh", p)
+        tot = 2 * ((1 - p) * bt + p * (hi + lo)) / bt
+        mj = 2 * ((1 - p) * max(base) + p * hi) / bt
+        mn = 2 * ((1 - p) * min(base) + p * lo) / bt
+        axis.plot([st, en], [min(tot, 6.1)] * 2, color=col, lw=3.0, solid_capstyle="butt", zorder=3)
+        axis.plot([st, en], [min(mj, 6.1)] * 2, color=col, lw=1.3, solid_capstyle="butt", zorder=3)
+        axis.plot([st, en], [min(mn, 6.1)] * 2, color=col, lw=1.3, ls=(0, (2, 1.5)), zorder=3)
+    axis.set_ylim(-0.2, 6.3)
+    axis.set_yticks([0, 1, 2, 3, 4, 5, 6])
+
+
+def clonality_scale(fig, last):
+    """Small colour scales and a line key under the last panel, so the panels keep their alignment."""
+    import matplotlib as mpl
+    from matplotlib.colors import ListedColormap
+    fig.canvas.draw()
+    pos = last.get_position()
+    for i, (kind, lab) in enumerate((("gain", "gain"), ("loss", "loss"), ("loh", "copy-neutral LOH"))):
+        cax = fig.add_axes([pos.x1 - 0.2, pos.y0 - 0.04 - 0.011 * i, 0.2, 0.007])
+        cm = ListedColormap([call_colour(kind, v) for v in np.linspace(0, 1, 64)])
+        cb = fig.colorbar(mpl.cm.ScalarMappable(norm=mpl.colors.Normalize(0, 1), cmap=cm), cax=cax, orientation="horizontal")
+        cb.set_ticks([0, 0.25, 0.5, 0.75, 1] if i == 2 else [])
+        cb.ax.tick_params(labelsize=7, length=2, pad=1)
+        fig.text(pos.x1 - 0.205, pos.y0 - 0.0365 - 0.011 * i, lab, fontsize=7, ha="right", va="center")
+        if i == 2:
+            cb.set_label("clonality of the ClinCNV call (fraction of cells)", fontsize=7, labelpad=1)
+    fig.text(pos.x0, pos.y0 - 0.047, "ClinCNV calls at raw copy number: thick line = total, thin = major allele, "
+             "dashed = minor allele; grey lines = baseline levels", fontsize=7, va="center")
+
+
 def cmd_fig4(a):
     """One page per tumor, after Fig 4 of the ClinCNV somatic preprint: the array (log R ratio, BAF,
     allele-specific copy number) above the exome (coverage, BAF, ClinCNV allele-specific copy number)."""
@@ -362,11 +415,11 @@ def cmd_fig4(a):
 
         panels = [("lrr", 1.2), ("baf", 1), ("acn", 0.9)] + ([("acn2", 0.9)] if alt_seg is not None else []) + \
                  [(f"x{i}", 0.9) for i in range(len(extra))] + \
-                 [("cov", 1.2), ("ebaf", 1), ("ccn", 0.9)] + ([("ccn2", 0.9)] if df2 is not None else [])
-        fig, axs = plt.subplots(len(panels), 1, figsize=(15, 11 + 1.6 * (len(panels) - 6)), sharex=True,
+                 [("cov", 1.5), ("ebaf", 1)] + ([("ccn2", 0.9)] if df2 is not None else [])
+        fig, axs = plt.subplots(len(panels), 1, figsize=(15, 11 + 1.6 * (len(panels) - 5.7)), sharex=True,
                                 gridspec_kw={"height_ratios": [h for _, h in panels], "hspace": 0.12})
         ax = dict(zip([n for n, _ in panels], axs))
-        ax.update({0: ax["lrr"], 1: ax["baf"], 2: ax["acn"], 3: ax["cov"], 4: ax["ebaf"], 5: ax["ccn"]})
+        ax.update({0: ax["lrr"], 1: ax["baf"], 2: ax["acn"], 3: ax["cov"], 4: ax["ebaf"]})
         ax[0].scatter(apos[sub], np.clip(pr.lrr.values[sub], -2, 2), s=0.4, c="#9aa0a6", alpha=0.2, lw=0, rasterized=True)
         for r in aseg.itertuples():
             ax[0].plot([off[r.chr] + r.start, off[r.chr] + r.end], [np.clip(r.lrr, -2, 2)] * 2, color="#7d3c98", lw=1.8,
@@ -389,28 +442,13 @@ def cmd_fig4(a):
                 ax["acn2"].plot([st, en], [min(r.nMinor, 6) - 0.06] * 2, color="#27ae60", lw=2.4, solid_capstyle="butt")
             ax["acn2"].set_ylim(-0.4, 6.4)
             ax["acn2"].set_ylabel(f"array CN\nat {a.alt_label}\nploidy {float(alt.loc[sid, 'ploidy']):.2f}", fontsize=8)
-        ax[3].scatter(py, np.clip(y, -2, 2), s=0.6, c="#9aa0a6", alpha=0.25, lw=0, rasterized=True)
-        for r in df.itertuples():
-            lv = np.log2(max(r.CN_change, 0.05) / 2)
-            ax[3].plot([off[r.chr] + r.start, off[r.chr] + r.end], [max(lv, -2)] * 2, color="#7d3c98", lw=2.0,
-                       alpha=0.35 + 0.65 * min(1.0, r.Purity), solid_capstyle="butt")
-        ax[3].axhline(0, color="#999", lw=0.6)
-        ax[3].set_ylim(-2.1, 2.1)
-        ax[3].set_ylabel("exome coverage\nlog2 ratio", fontsize=8)
+        # exome coverage as raw copy number (median of the regions outside calls = 2, not corrected for ploidy), as in
+        # the ClinCNV IGV tracks, with ClinCNV's allele decomposition at the same raw levels, coloured by clonality
+        draw_raw_cn(ax[3], py, y, called, df, (1, 1), off)
+        ax[3].set_ylabel("exome coverage,\nraw copy number\n+ ClinCNV calls", fontsize=8)
         ax[4].scatter(bpos, baf.f.values, s=0.6, c="#6c5b7b", alpha=0.2, lw=0, rasterized=True)
         ax[4].set_ylim(0, 1)
         ax[4].set_ylabel("exome BAF", fontsize=8)
-        # ClinCNV: 1/1 outside calls
-        ax[5].plot([0, x], [1.06, 1.06], color="#c0392b", lw=1.2, alpha=0.5)
-        ax[5].plot([0, x], [0.94, 0.94], color="#27ae60", lw=1.2, alpha=0.5)
-        for r in df.itertuples():
-            st, en = off[r.chr] + r.start, off[r.chr] + r.end
-            al = 0.3 + 0.7 * min(1.0, r.Purity)
-            ax[5].fill_between([st, en], -0.4, 6.4, color="white", lw=0)
-            ax[5].plot([st, en], [min(r._6, 6) + 0.06] * 2, color="#c0392b", lw=2.4, alpha=al, solid_capstyle="butt")
-            ax[5].plot([st, en], [min(r._7, 6) - 0.06] * 2, color="#27ae60", lw=2.4, alpha=al, solid_capstyle="butt")
-        ax[5].set_ylim(-0.4, 6.4)
-        ax[5].set_ylabel("ClinCNV CN\nmajor / minor", fontsize=8)
         for i, (lab, xs) in enumerate(extra):
             for r in xs.itertuples():
                 st, en = off[r.chr] + r.start, off[r.chr] + r.end
@@ -423,18 +461,11 @@ def cmd_fig4(a):
             ax[f"x{i}"].set_ylim(-0.4, 6.4)
             ax[f"x{i}"].set_ylabel(lab, fontsize=8)
         if df2 is not None:
-            hdr = open(calls_file(a.calls2, sid)).read()
-            d1, d2 = (1, 1) if a.calls2_default == "1/1" else (2, 1)
-            ax["ccn2"].plot([0, x], [d1 + 0.06] * 2, color="#c0392b", lw=1.2, alpha=0.5)
-            ax["ccn2"].plot([0, x], [d2 - 0.06] * 2, color="#27ae60", lw=1.2, alpha=0.5)
+            called2 = np.zeros(len(py), bool)
             for r in df2.itertuples():
-                st, en = off[r.chr] + r.start, off[r.chr] + r.end
-                al = 0.3 + 0.7 * min(1.0, r.Purity)
-                ax["ccn2"].fill_between([st, en], -0.4, 6.4, color="white", lw=0)
-                ax["ccn2"].plot([st, en], [min(max(r._6, r._7), 6) + 0.06] * 2, color="#c0392b", lw=2.4, alpha=al, solid_capstyle="butt")
-                ax["ccn2"].plot([st, en], [min(min(r._6, r._7), 6) - 0.06] * 2, color="#27ae60", lw=2.4, alpha=al, solid_capstyle="butt")
-            ax["ccn2"].set_ylim(-0.4, 6.4)
-            ax["ccn2"].set_ylabel(f"ClinCNV CN\n{a.calls2_label}", fontsize=8)
+                called2 |= (py >= off[r.chr] + r.start) & (py < off[r.chr] + r.end)
+            draw_raw_cn(ax["ccn2"], py, y, called2, df2, (1, 1) if a.calls2_default == "1/1" else (2, 1), off)
+            ax["ccn2"].set_ylabel(f"exome coverage,\nraw copy number\n+ ClinCNV calls\n{a.calls2_label}", fontsize=8)
         last = axs[-1]
         for aa in axs:
             for c in AUTO:
@@ -443,6 +474,7 @@ def cmd_fig4(a):
         last.set_xticks([off[c] + fai[c] / 2 for c in AUTO])
         last.set_xticklabels([c[3:] for c in AUTO], fontsize=7)
         last.set_xlim(0, x)
+        clonality_scale(fig, last)
         r = ps.loc[sid]
         ax[0].set_title(f"{s.loc[sid, 'cell_line_name']} ({s.loc[sid, 'oncotree_lineage']})   "
                         f"ABSOLUTE: purity {tt.PURITY:.2f}, ploidy {tt.PLOIDY:.2f}, genome doublings {tt.GENOME_DOUBLINGS:.0f}   |   "
