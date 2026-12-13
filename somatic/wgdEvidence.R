@@ -154,15 +154,15 @@ wgdHalfCloneHint <- function(clones) {
 # a subclonal gain at a cell fraction of 0.17 is not 3 copies in the tumor, and counting it as such made the
 # Bielski criterion fire in 63% of non-doubled cell lines in the CCLE tumor-only test (doc/benchmark).
 wgdClonalShare = 0.8
-wgdCallHeuristics <- function(calls, bed, wgdMode) {
+wgdCallHeuristics <- function(calls, bed, wgdMode, triploidMode=F) {
   if (!is.null(calls) && nrow(calls) > 0 && "clonality" %in% colnames(calls) && any(!is.na(calls$clonality))) {
     mainClone = max(calls$clonality, na.rm=T)
     calls = calls[which(calls$clonality >= wgdClonalShare * mainClone), , drop=F]
   }
   autosomal = which(bed[,1] %in% paste0("chr", 1:22))
-  baseline = ifelse(wgdMode, 2, 1)
-  major = rep(baseline, length(autosomal))
-  minor = rep(baseline, length(autosomal))
+  # uncalled targets carry the run's default state: 1/1, 2/2 (--WGD) or 2/1 (--triploid)
+  major = rep(ifelse(wgdMode | triploidMode, 2, 1), length(autosomal))
+  minor = rep(ifelse(wgdMode, 2, 1), length(autosomal))
   if (!is.null(calls) && nrow(calls) > 0) {
     bedChr = bed[autosomal,1]
     bedStart = as.numeric(bed[autosomal,2])
@@ -176,8 +176,8 @@ wgdCallHeuristics <- function(calls, bed, wgdMode) {
   list(mcn2 = mean(major >= 2), loh = mean(minor == 0 & major > 0), ploidy = mean(major + minor))
 }
 
-wgdEvidenceLine <- function(snvs, calls, clones, bed, wgdMode, snvFileName) {
-  heur = wgdCallHeuristics(calls, bed, wgdMode)
+wgdEvidenceLine <- function(snvs, calls, clones, bed, wgdMode, snvFileName, triploidMode=F) {
+  heur = wgdCallHeuristics(calls, bed, wgdMode, triploidMode)
   snvResult = tryCatch(wgdSnvScore(snvs, calls, clones, wgdMode), error=function(e) {print(paste("WGD SNV score failed:", e)); NULL})
   parts = c()
   strongSnv = F
@@ -191,7 +191,7 @@ wgdEvidenceLine <- function(snvs, calls, clones, bed, wgdMode, snvFileName) {
                             " somatic SNVs in CN-neutral regions, clonal peak at VAF ", round(snvResult$x, 3), ", ", snvResult$nAtPeak,
                             " SNVs in the extra WGD peak at VAF ", round(snvResult$peak, 3), "; >= ", wgdSnvScoreThreshold, " is strong evidence for 2/2)"))
   }
-  if (!wgdMode) {
+  if (!wgdMode & !triploidMode) {
     hint = wgdHalfCloneHint(clones)
     if (!is.null(hint)) parts = c(parts, hint)
   }
@@ -199,8 +199,8 @@ wgdEvidenceLine <- function(snvs, calls, clones, bed, wgdMode, snvFileName) {
   parts = c(parts, paste0("Bielski et al. 2018 (major CN >= 2 on > 50% of the autosomes): ", round(heur$mcn2, 3), ifelse(bielski, " - met", " - not met")))
   parts = c(parts, paste0("LOH fraction: ", round(heur$loh, 3), " (> ", wgdLohThreshold, " hints at WGD)"))
   parts = c(parts, paste0("ploidy: ", round(heur$ploidy, 2), " (> ", wgdPloidyThreshold, " hints at WGD)"))
-  line = paste0("##WGD evidence (baseline ", ifelse(wgdMode, "2/2, run with --WGD", "1/1"), "): ", paste(parts, collapse="; "))
-  if (!wgdMode) {
+  line = paste0("##WGD evidence (baseline ", ifelse(wgdMode, "2/2, run with --WGD", ifelse(triploidMode, "2/1, run with --triploid", "1/1")), "): ", paste(parts, collapse="; "))
+  if (!wgdMode & !triploidMode) {
     if (bielski) {
       line = paste0(line, "; the calls already describe a genome-doubled tumor (a diploid region was used as baseline)")
     } else if (strongSnv | heur$loh > wgdLohThreshold | heur$ploidy > wgdPloidyThreshold) {
