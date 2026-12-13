@@ -108,7 +108,23 @@ Only somatic SNVs of autosomal regions without a called CNA are used. With the m
 
 On simulated data (300 somatic SNVs per tumor, about 250 of them in CN-neutral regions) the score was 27 to 90 for 8 of 9 WGD tumors and below 10.1 for all 13 diploid tumors; the missed WGD tumor had its second clone estimated at 0.43 of the main clone, just outside the 0.05 tolerance. Diploid tumors with a real subclone at half of the main clone that `ClinCNV` did not report can score high: treat the score as evidence, not proof. Somatic calls must be free of germline variants (a matched normal or a good panel of normals), since germline SNVs at VAF 0.5 can look like a pre-WGD peak in pure tumors. Exomes with few somatic SNVs (tens) give small scores.
 
-**Heuristics on the calls.** Bielski et al. 2018 (Nat Genet 50:1189) call a tumor genome-doubled when more than 50% of the autosomal genome has major copy number >= 2. Without `--WGD` and without a diploid anchor this is rarely met, because the WGD is not seen; with `--WGD` it is met by construction. The LOH fraction (minor copy number 0) and the ploidy are also given; LOH on more than half of the genome or a ploidy above 2.7 are commonly taken as signs of WGD. All three are computed on targets (autosomes), ignoring clonality.
+**Heuristics on the calls.** Bielski et al. 2018 (Nat Genet 50:1189) call a tumor genome-doubled when more than 50% of the autosomal genome has major copy number >= 2. Without `--WGD` and without a diploid anchor this is rarely met, because the WGD is not seen; with `--WGD` it is met by construction. The LOH fraction (minor copy number 0) and the ploidy are also given; LOH on more than half of the genome or a ploidy above 2.7 are commonly taken as signs of WGD. All three are computed on targets (autosomes) from clonal calls only (cell fraction at least 0.8 of the highest one among the calls); subclonal calls are ignored.
+
+## Triploid baseline (`--triploid`, tumor-only)
+
+Without a flag, the baseline (1/1) of a tumor-only sample is the median coverage level of the chromosome arms, moved down only when lower arms are allele-balanced by BAF. In near-triploid tumors that median level is often 2/1, and then every call is off by one copy: the 2/1 arms are reported as subclonal copy-neutral LOH (2/0 at about a third of the cells), 3/1 as 2/1, and so on.
+
+With `--triploid` (tumor-only mode, one tumor at a time with `--tumorSample`, not together with `--WGD`) the median level is taken as 2/1 instead. The purity P of the 2/1 cells comes from the heterozygous SNPs of the arms at that level: their BAF sits at 1/(2 + P) and (1 + P)/(2 + P), so |BAF - 0.5| = P / (2 (2 + P)), 1/6 at purity 1. A clone of cell fraction f in state a/b (a: copies of the haplotype that has 2 copies at baseline) then has coverage (f (a + b) + 3 (P - f) + 2 (1 - P)) / (2 + P) relative to the baseline, and allele dosages f a + 2 (P - f) + (1 - P) and f b + (P - f) + (1 - P) for the BAF. Copy numbers in the output are absolute (Major/Minor allele), `CN_change` is the average copy number over all cells (2 + P at the baseline). `--penaltyHigherCopy` counts copies above 4, and `--penaltyUnusualCN` counts states where both haplotypes changed from 2/1 (except 0/0 and 4/2). chrX and chrY of male samples are modelled with the autosomal states and are only approximate.
+
+### The `##Triploid evidence` header line
+
+Every tumor-only output with a BAF file has a line like
+
+```
+##Triploid evidence (baseline 1/1): arms at the median coverage level: 23 of 36; imbalanced (|BAF - 0.5| > 0.1): 0.91; median |BAF - 0.5|: 0.167 (0.13-0.21 with >= 0.5 imbalanced hints at a 2/1 baseline); a triploid (2/1) baseline is suspected, try to rerun with --triploid flag!
+```
+
+Per autosomal arm (at least 50 targets and 20 heterozygous-looking SNPs, 0.1 < BAF < 0.9, depth >= 30) it takes the median log2 coverage and the median |BAF - 0.5|. Arms within 0.15 log2 of the baseline are "at the median level". The warning is added when at least half of them are imbalanced (|BAF - 0.5| > 0.1) and their median |BAF - 0.5| is between 0.13 and 0.21 (the upper limit keeps LOH-dominated hypodiploid tumors out), and only if the baseline was not moved to a lower BAF-balanced level. On 99 CCLE cell lines (ABSOLUTE ploidy as truth, [real-data tumor-only test](benchmark/real_data_tumor_only_test.md)) it fired in 23 of 31 near-triploid, 5 of 56 near-diploid and 7 of 12 near-tetraploid lines. The cell lines are nearly pure; at low purity a 2/1 level moves the BAF less (|BAF - 0.5| = 0.1 at purity 0.5), so the check rarely fires, and a 1/1 level with subclonal imbalance can look similar. Treat it as a hint and look at the BAF plot before rerunning.
 
 ## Denoising (`--denoise`)
 
