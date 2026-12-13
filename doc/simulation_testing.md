@@ -110,22 +110,55 @@ python3 helper_scripts/simulate_cohorts.py --out tsim --n 10 --seed 5 --cohorts 
 # each pair with --normalSample/--tumorSample (full pairs.txt), default, then --triploid for TN04-07 and --WGD for TN01-03
 ```
 
-Share of clonal autosomal targets with the right total copy number (about 25 s per pair, on-target only):
+Share of clonal autosomal targets with the right total copy number (seed 5 cohort, about 25 s per pair, on-target only):
 
-| tumor | type | purity | default | with flag | ploidy truth / default / flag | `##Baseline likelihoods` best |
-|---|---|---|---|---|---|---|
-| TN01 | WGD | 0.80 | 0.1% | 99.0% (`--WGD`) | 4.03 / 2.02 / 4.02 | 2/2 (1/1 +131) |
-| TN02 | WGD | 0.65 | 0.1% | 99.8% (`--WGD`) | 4.02 / 2.02 / 4.02 | 1/1 (2/2 +46) |
-| TN03 | WGD | 0.71 | 0.1% | 99.4% (`--WGD`) | 3.98 / 1.98 / 3.98 | 1/1 (2/2 +86) |
-| TN04 | triploid | 0.67 | 53.7% | 99.2% (`--triploid`) | 3.05 / 2.59 / 3.05 | 2/1 (next +3,474) |
-| TN05 | triploid | 0.59 | 62.0% | 99.7% (`--triploid`) | 3.02 / 3.28 / 3.01 | 2/1 (next +2,166) |
-| TN06 | triploid | 0.78 | 2.1% | 99.4% (`--triploid`) | 3.04 / 2.07 / 3.03 | 2/1 (next +3,296) |
-| TN07 | triploid | 0.86 | 3.7% | 99.8% (`--triploid`) | 3.06 / 2.13 / 3.06 | 2/1 (next +4,358) |
-| TN08 | diploid | 0.73 | 99.4% | | 2.03 / 2.04 | 1/1 (2/2 +201) |
-| TN09 | diploid | 0.85 | 100% | | 2.05 / 2.05 | 1/1 (2/2 +235) |
-| TN10 | diploid | 0.51 | 99.9% | | 2.02 / 2.02 | 1/1 (2/2 +46) |
+| tumor | type | purity | default | with flag | ploidy truth / default / flag |
+|---|---|---|---|---|---|
+| TN01 | WGD | 0.80 | 0.1% | 99.0% (`--WGD`) | 4.03 / 2.02 / 4.02 |
+| TN02 | WGD | 0.65 | 0.1% | 99.8% (`--WGD`) | 4.02 / 2.02 / 4.02 |
+| TN03 | WGD | 0.71 | 0.1% | 99.4% (`--WGD`) | 3.98 / 1.98 / 3.98 |
+| TN04 | triploid | 0.67 | 53.7% | 99.2% (`--triploid`) | 3.05 / 2.59 / 3.05 |
+| TN05 | triploid | 0.59 | 62.0% | 99.7% (`--triploid`) | 3.02 / 3.28 / 3.01 |
+| TN06 | triploid | 0.78 | 2.1% | 99.4% (`--triploid`) | 3.04 / 2.07 / 3.03 |
+| TN07 | triploid | 0.86 | 3.7% | 99.8% (`--triploid`) | 3.06 / 2.13 / 3.06 |
+| TN08 | diploid | 0.73 | 99.4% | | 2.03 / 2.04 |
+| TN09 | diploid | 0.85 | 100% | | 2.05 / 2.05 |
+| TN10 | diploid | 0.51 | 99.9% | | 2.02 / 2.02 |
 
 `--triploid` estimated the purity of the 2/1 cells as 0.675, 0.575, 0.775 and 0.825 (truth 0.673, 0.592, 0.777, 0.863). The `##Triploid evidence` warning did not fire in these pairs: tumor-normal mode had moved the baseline to a lower BAF-balanced level in all four, which the line reports instead.
+
+`##Baseline likelihoods` of the default runs, on this cohort and a second one (`--n 16 --seed 6 --wgd-tumors 6 --triploid-tumors 4 --somatic-snvs 300`). The best reading, and how far behind (-2 log-likelihood) the next one, or the true one if the best is wrong:
+
+| cohort | tumor | type | purity | best reading |
+|---|---|---|---|---|
+| tsim (seed 5) | TN01 | WGD | 0.798 | 2/2 (next: 1/1 +72) |
+| tsim (seed 5) | TN02 | WGD | 0.649 | 2/2 (next: 1/1 +1.9) |
+| tsim (seed 5) | TN03 | WGD | 0.713 | **1/1** (truth 2/2 +50.3) |
+| tsim (seed 5) | TN04 | triploid | 0.673 | 2/1 (next: 2/2 +5,172) |
+| tsim (seed 5) | TN05 | triploid | 0.592 | 2/1 (next: 1/1 +2,991) |
+| tsim (seed 5) | TN06 | triploid | 0.777 | 2/1 (next: 1/1 +5,174) |
+| tsim (seed 5) | TN07 | triploid | 0.863 | 2/1 (next: 1/1 +6,880) |
+| tsim (seed 5) | TN08 | diploid | 0.729 | 1/1 (next: 2/2 +634) |
+| tsim (seed 5) | TN09 | diploid | 0.849 | 1/1 (next: 2/2 +501) |
+| tsim (seed 5) | TN10 | diploid | 0.505 | 1/1 (next: 2/2 +110) |
+| tsim2 (seed 6) | TN01 | WGD | 0.906 | 2/2 (next: 1/1 +127) |
+| tsim2 (seed 6) | TN02 | WGD | 0.826 | 2/2 (next: 1/1 +140) |
+| tsim2 (seed 6) | TN03 | WGD | 0.706 | **1/1** (truth 2/2 +82.3) |
+| tsim2 (seed 6) | TN04 | WGD | 0.454 | 2/2 (next: 1/1 +184) |
+| tsim2 (seed 6) | TN05 | WGD | 0.539 | 2/2 (next: 1/1 +1.4) |
+| tsim2 (seed 6) | TN06 | WGD | 0.777 | 2/2 (next: 1/1 +141) |
+| tsim2 (seed 6) | TN07 | triploid | 0.672 | 2/1 (next: 1/1 +5,789) |
+| tsim2 (seed 6) | TN08 | triploid | 0.407 | 2/1 (next: 1/1 +1,706) |
+| tsim2 (seed 6) | TN09 | triploid | 0.496 | 2/1 (next: 2/2 +3,398) |
+| tsim2 (seed 6) | TN10 | triploid | 0.768 | 2/1 (next: 1/1 +2,594) |
+| tsim2 (seed 6) | TN11 | diploid | 0.785 | 1/1 (next: 2/2 +83) |
+| tsim2 (seed 6) | TN12 | diploid | 0.553 | 1/1 (next: 2/2 +438) |
+| tsim2 (seed 6) | TN13 | diploid | 0.619 | 1/1 (next: 2/2 +388) |
+| tsim2 (seed 6) | TN14 | diploid | 0.785 | 1/1 (next: 2/2 +660) |
+| tsim2 (seed 6) | TN15 | diploid | 0.76 | 1/1 (next: 2/2 +495) |
+| tsim2 (seed 6) | TN16 | diploid | 0.592 | 1/1 (next: 2/2 +240) |
+
+Right: 8 of 8 near-triploid, 9 of 9 diploid, 7 of 9 WGD tumors. Without the somatic SNVs: 8, 9 and 4 of 9.
 
 ## Whole genome duplication
 

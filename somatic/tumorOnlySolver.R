@@ -836,7 +836,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
                       left_borders, right_borders, ends_of_chroms,
                       ifelse(is.null(baf_file), 0, proportion_homozygous_high), ifelse(is.null(baf_file), 0, proportion_homozygous_low),
                       ifelse(is.null(baf_file), 0.5, proportion_heterozygous),
-                      list(event=opt$scoreS, unusual=opt$penaltyUnusualCN, higherCopy=opt$penaltyHigherCopy, clone=opt$clonePenalty),
+                      list(event=opt$scoreS, unusual=opt$penaltyUnusualCN, higherCopy=opt$penaltyHigherCopy, clone=opt$clonePenalty, halfClone=opt$clonePenalty),
                       ifelse(opt$WGD, "2/2", ifelse(opt$triploid, "2/1", "1/1")))
   }, error=function(e) paste("##Baseline likelihoods: NA (error:", conditionMessage(e), ")"))
   print(baselineLine)

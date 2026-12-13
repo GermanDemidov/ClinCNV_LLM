@@ -1025,7 +1025,7 @@ somaticCalling <- function(matrixOfLogFold) {
         sdsForModel = localSds * log(2) / 2 * coverageForModel
         baselineModelLine(coverageForModel, sdsForModel, bedFileForCluster, callsForWGD, bafForModel,
                           left_borders, right_borders, ends_of_chroms, 0, 0, ifelse(exists("multiplierOfSNVsDueToMapping"), multiplierOfSNVsDueToMapping, 0.5),
-                          list(event=opt$scoreS, unusual=opt$penaltyUnusualCN, higherCopy=opt$penaltyHigherCopy, clone=opt$clonePenalty),
+                          list(event=opt$scoreS, unusual=opt$penaltyUnusualCN, higherCopy=opt$penaltyHigherCopy, clone=opt$clonePenalty, halfClone=opt$clonePenalty),
                           ifelse(opt$WGD, "2/2", ifelse(opt$triploid, "2/1", "1/1")), readSomaticSNVs(opt$bafFolder, tumorNameForSNVs))
       }, error=function(e) paste("##Baseline likelihoods: NA (error:", conditionMessage(e), ")"))
       print(baselineLine)
