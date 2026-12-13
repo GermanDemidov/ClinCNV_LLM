@@ -52,6 +52,10 @@ for (pur in purity) {
 cn_states_tumor_only = c(cn_states, cn_states_tumor_only)
 actual_major_alleles = c(major_alleles, actual_major_alleles)
 actual_minor_alleles = c(minor_alleles, actual_minor_alleles)
+# --triploid: haplotype copies of each state (built per sample, see triploidBaseline.R)
+triploidHapA = NULL
+triploidHapB = NULL
+triploidPurity = NA
 
 
 
@@ -237,7 +241,9 @@ for (sam_no in 1:ncol(coverage.normalised)) {
   # are allele-balanced by BAF (--shiftToTry for another cluster), or the region of --guideBaseline.
   # Without either, the median of the chromosome medians (above) stays the baseline.
   bafFileForBaseline = paste0(opt$bafFolder, "/", sample_name, ".tsv")
-  if (!is.null(opt$guideBaseline) | (!is.null(opt$bafFolder) && file.exists(bafFileForBaseline) && file.info(bafFileForBaseline)$size > 0)) {
+  baselineMoved = F
+  # --triploid: the median level is the 2/1 baseline, BAF-balanced arms do not move it
+  if (!opt$triploid & (!is.null(opt$guideBaseline) | (!is.null(opt$bafFolder) && file.exists(bafFileForBaseline) && file.info(bafFileForBaseline)$size > 0))) {
     allowedArmsForBaseline = NULL
     if (is.null(opt$guideBaseline)) {
       bafForBaseline = read.table(bafFileForBaseline, stringsAsFactors=F, sep="\t")
@@ -261,10 +267,39 @@ for (sam_no in 1:ncol(coverage.normalised)) {
         coverage.normalised[,sam_no] = coverage.normalised[,sam_no] / 2^(shiftOfCoverage / 2)
         if (sam_no_off) coverage.normalised.off[,sam_no_off] = coverage.normalised.off[,sam_no_off] / 2^(shiftOfCoverage / 2)
         print(paste("Baseline of", sample_name, "moved by", round(shiftOfCoverage, 4), "(log2 coverage ratio)"))
+        baselineMoved = T
       } else if (length(shiftOfCoverage) > 1) {
         print("Several shifts of coverage specified! We do not apply any shift of coverage.")
       }
     }
+  }
+
+  # Is the median level a 2/1 (triploid) baseline? Gives the ##Triploid evidence line and, with --triploid,
+  # the purity of the 2/1 cells
+  triploidCheck = NULL
+  if (!is.null(opt$bafFolder) && file.exists(bafFileForBaseline) && file.info(bafFileForBaseline)$size > 0) {
+    triploidCheck = tryCatch({
+      bafForCheck = read.table(bafFileForBaseline, stringsAsFactors=F, sep="\t")
+      if (!startsWith(as.character(bafForCheck[1,1]), "chr")) bafForCheck[,1] = paste0("chr", bafForCheck[,1])
+      triploidBaselineCheck(bafForCheck, log2(coverage.normalised[,sam_no]^2 + 10^-10), bedFileFiltered, left_borders, right_borders, ends_of_chroms)
+    }, error=function(e) {print(paste("Triploid baseline check failed:", conditionMessage(e))); NULL})
+  }
+  if (opt$triploid) {
+    triploidPurity = 1
+    if (!is.null(triploidCheck) && !is.na(triploidCheck$purity)) {
+      triploidPurity = triploidCheck$purity
+    } else {
+      print("--triploid: too few arms with heterozygous SNPs at the median level, purity of the 2/1 cells set to 1")
+    }
+    triploidPurity = purity[which.min(abs(purity - max(triploidPurity, opt$minimumPurity / 100)))]
+    print(paste("--triploid: purity of the 2/1 baseline cells", triploidPurity))
+    statesTriploid = triploidStates(purity, triploidPurity, !is.null(opt$bafFolder))
+    cn_states_tumor_only = statesTriploid$cn
+    actual_major_alleles = statesTriploid$major
+    actual_minor_alleles = statesTriploid$minor
+    purities = statesTriploid$purity
+    triploidHapA = statesTriploid$hapA
+    triploidHapB = statesTriploid$hapB
   }
 
   matrix_of_likeliks_for_FDR <- form_matrix_of_likeliks_one_sample(1, ncol(coverage.normalised), sam_no, localSds, coverage.normalised, sqrt(cn_states_tumor_only / 2))
@@ -354,6 +389,8 @@ for (sam_no in 1:ncol(coverage.normalised)) {
   local_actual_major_alleles = actual_major_alleles
   local_actual_minor_alleles = actual_minor_alleles
   local_purities = purities
+  local_hapA = triploidHapA
+  local_hapB = triploidHapB
   
   if (is.null(baf_file)) {
     statesNotAllowedWithoutBAF = which(actual_major_alleles == 0 & actual_minor_alleles == 0 & purities >= 0.8)
@@ -361,6 +398,10 @@ for (sam_no in 1:ncol(coverage.normalised)) {
       local_cn_states_tumor_only = local_cn_states_tumor_only[-statesNotAllowedWithoutBAF]
       local_actual_major_alleles = local_actual_major_alleles[-statesNotAllowedWithoutBAF]
       local_actual_minor_alleles = local_actual_minor_alleles[-statesNotAllowedWithoutBAF]
+      if (opt$triploid) {
+        local_hapA = local_hapA[-statesNotAllowedWithoutBAF]
+        local_hapB = local_hapB[-statesNotAllowedWithoutBAF]
+      }
       local_purities = local_purities[-statesNotAllowedWithoutBAF]
       globalMatrixOfLikeliks = globalMatrixOfLikeliks[,-statesNotAllowedWithoutBAF,drop=F]
     }
@@ -445,6 +486,10 @@ for (sam_no in 1:ncol(coverage.normalised)) {
       local_cn_states_tumor_only = local_cn_states_tumor_only[which(local_purities %in% winning_purities)]
       local_actual_major_alleles = local_actual_major_alleles[which(local_purities %in% winning_purities)]
       local_actual_minor_alleles = local_actual_minor_alleles[which(local_purities %in% winning_purities)]
+      if (opt$triploid) {
+        local_hapA = local_hapA[which(local_purities %in% winning_purities)]
+        local_hapB = local_hapB[which(local_purities %in% winning_purities)]
+      }
       local_purities = local_purities[which(local_purities %in% winning_purities)]
     }
 
@@ -469,6 +514,11 @@ for (sam_no in 1:ncol(coverage.normalised)) {
           
           major_allele = (1 - local_purities) * local_actual_major_alleles[initial_state] + local_purities * local_actual_major_alleles
           minor_allele = (1 - local_purities) * local_actual_minor_alleles[initial_state] + local_purities * local_actual_minor_alleles
+          if (opt$triploid) {
+            dosages = triploidAlleleDosages(local_hapA, local_hapB, local_purities, triploidPurity)
+            major_allele = dosages$A
+            minor_allele = dosages$B
+          }
           # no copies left (homozygous deletion at purity 1): BAF is uninformative, treat it as balanced
           noCopiesLeft = which(major_allele + minor_allele == 0)
           major_allele[noCopiesLeft] = 0.5
@@ -568,7 +618,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
         toyMatrixOfLikeliks = globalMatrixOfLikeliks[which_to_allow,,drop=F]
         toybedFileFiltered = globalBed[which_to_allow,,drop=F]
         
-        copy_numbers_for_penalties = (2 * wgdBaseline + 1) - (local_actual_major_alleles + local_actual_minor_alleles)
+        copy_numbers_for_penalties = ifelse(opt$triploid, 4, 2 * wgdBaseline + 1) - (local_actual_major_alleles + local_actual_minor_alleles)
         copy_numbers_for_penalties[which(copy_numbers_for_penalties > 0)] = 0
         # the default states (purity 0) are never penalised (their alleles describe the normal cells)
         copy_numbers_for_penalties[which(local_purities == 0)] = 0
@@ -576,11 +626,12 @@ for (sam_no in 1:ncol(coverage.normalised)) {
         toyMatrixOfLikeliks = toyMatrixOfLikeliks + rep(abs(copy_numbers_for_penalties) * opt$penaltyHigherCopyOneSegment, each=nrow(toyMatrixOfLikeliks))
         
         penaltyForHigherCN = opt$penaltyHigherCopy
-        copy_numbers_for_penalties = (2 * wgdBaseline + 1) - (local_actual_major_alleles + local_actual_minor_alleles)
+        copy_numbers_for_penalties = ifelse(opt$triploid, 4, 2 * wgdBaseline + 1) - (local_actual_major_alleles + local_actual_minor_alleles)
         copy_numbers_for_penalties[which(copy_numbers_for_penalties > 0)] = 0
         copy_numbers_for_penalties[which(local_purities == 0)] = 0
         penalties = penaltyForHigherCN * abs(copy_numbers_for_penalties)
         unusualPenalties = opt$penaltyUnusualCN * unusualCopyNumberStates(local_actual_major_alleles, local_actual_minor_alleles, wgdBaseline)
+        if (opt$triploid) unusualPenalties = opt$penaltyUnusualCN * triploidUnusualStates(local_hapA, local_hapB)
         unusualPenalties[which(local_purities == 0)] = 0
         penalties = penalties + unusualPenalties
         
@@ -650,7 +701,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
           outputFileNameCNVs <- paste0(folder_name, sample_name, "/", sample_name, "_cnvs.seg")
           outputFileNameDots <- paste0(folder_name, sample_name, "/", sample_name, "_cov.seg")
           # --WGD: IGV tracks show the average copy number over all cells (CN_change of the output)
-          igvScale = ifelse(opt$WGD, 1 + max(c(0, local_purities)), 1)
+          igvScale = ifelse(opt$WGD, 1 + max(c(0, local_purities)), ifelse(opt$triploid, (2 + triploidPurity) / 2, 1))
           reverseFunctionUsedToTransform = function(x, chrom) {return(igvScale * (2 * x ** 2))}
           outputSegmentsAndDotsFromListOfCNVs(toybedFileFiltered, found_CNVs, start, end, outputFileNameCNVs, 
                                               outputFileNameDots, sample_name, toyCoverageGermline, reverseFunctionUsedToTransform, local_cn_states * igvScale, sdsForOutput[which_to_allow], outputQCFailed)
@@ -669,6 +720,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
           # --WGD: plots show the average copy number of the output (the table keeps the model scale, converted at the end)
           labelsOfStates = local_cn_states
           if (opt$WGD) labelsOfStates = round(local_cn_states * (1 + max(c(0, local_purities))), 2)
+          if (opt$triploid) labelsOfStates = round(local_cn_states * (2 + triploidPurity) / 2, 2)
           cnvsToWriteOut <- plotFoundCNVs(found_CNVs, toyCoverageGermline, toybedFileFiltered, output_of_plots, chrom, local_cn_states, 
                                           toySizesOfPointsFromLocalSds,alleleFrequency, plottingOfPNGs, labelsOfStates)
           
@@ -756,6 +808,12 @@ for (sam_no in 1:ncol(coverage.normalised)) {
     found_CNVs_total[,4] = round(as.numeric(found_CNVs_total[,4]) * (1 + wgdMainPurity), 3)
     found_CNVs_total[,5] = round(wgdCellFraction(as.numeric(found_CNVs_total[,5]), wgdMainPurity), 3)
   }
+  # --triploid: CN_change as the average copy number over all cells (the model counts 2 at the 2/1 level)
+  if (opt$triploid & nrow(found_CNVs_total) > 0) {
+    found_CNVs_total[,4] = round(as.numeric(found_CNVs_total[,4]) * (2 + triploidPurity) / 2, 3)
+  }
+  triploidLine = triploidEvidenceLine(triploidCheck, baselineMoved, opt$triploid, triploidPurity)
+  print(triploidLine)
   # whole genome duplication evidence (somatic SNVs are read only here, they are never used for calling)
   callsForWGD = NULL
   if (nrow(found_CNVs_total) > 0) {
@@ -784,7 +842,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
     paste("##quality used at final iteration:", threshold, collapse = " "), 
     paste("##was it outlier after clustering:", outliersByClustering[sam_no], collapse = " "),
     paste("##fraction of outliers:", round(median(vectorWithNumberOfOutliers), digits=3), collapse = " "),
-    wgdLine, somaticDenoiseLine), fileConn)
+    wgdLine, triploidLine, somaticDenoiseLine), fileConn)
   close(fileConn)
   found_CNVs_total[,10] = (format(as.numeric(found_CNVs_total[,10]), nsmall=3))
   found_CNVs_total[,11] = (format(as.numeric(found_CNVs_total[,11]), nsmall=3))
