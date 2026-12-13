@@ -218,6 +218,15 @@ A long-read event is tested only if coverage can measure it at all:
 - The same rule applies to deletions and duplications, and to all chromosomes. Duplications come from Sniffles2 duplication
   calls plus inserted sequence of at least 100 base pairs that copies the neighbouring DNA.
 - "Rare" means a population frequency below 1% in the long-read study.
+- **What if every rare event of 1 kb or longer were tested?** In genomes, 580 rare ONT deletions and 90 rare duplications
+  are 1-2 kb long but don't cover any whole 1 kb window: they lie across a window border, so they fill only part of two
+  windows. Each window then loses only part of its coverage (a one-copy deletion that fills half of a window lowers it by a
+  quarter instead of a half), so whether such an event is called is largely a matter of chance, not of the caller. ClinCNV
+  still finds 58% of these deletions (337/580) and 19% of these duplications (17/90). Adding them to the tested events
+  changes rare deletions found from 87% to 81% (2,461/3,024) and rare duplications from 78% to 67% (321/481), counting all
+  long-read events (HGSVC3 deletions: from 86% to 81%, 820/1,018). These events can't be checked against coverage, so there
+  is no "confirmed" number for them. Smaller windows (for example 500 bp) would make more of them testable, at the cost of
+  noisier coverage.
 - A ClinCNV call counts as finding the event if it is a call of the same kind (loss or gain) in the same person that
   overlaps the event by at least one base pair; breakpoints don't have to match.
 
