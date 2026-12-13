@@ -19,38 +19,38 @@ In WGD tumors every tumor cell is 2/2 outside CNAs; 30% of the CNAs happened bef
 
 ## 1. Is my tumor diploid? The `##Baseline likelihoods` line
 
-After calling, ClinCNV reads the run's baseline level three ways (1/1, 2/1, 2/2), fits every segment with its best allele-specific state and compares the totals, using coverage, BAF, ClinCNV's priors and the somatic SNVs. The table gives the best reading and how much worse (-2 log-likelihood) the other two are. Large numbers mean a clear decision.
+After calling, ClinCNV reads the run's baseline level three ways (1/1, 2/1, 2/2), and when the run moved its baseline below the median coverage level a fourth way, the median level as 2/1 ("2/1 at median", what `--triploid` uses). It fits every segment with its best allele-specific state and compares the totals, using coverage, BAF, ClinCNV's priors and the somatic SNVs. The table gives the best reading and how much worse (-2 log-likelihood) the others are (empty: the baseline was not moved). Large numbers mean a clear decision.
 
-| cohort | tumor | truth | purity | best | 1/1 | 2/1 | 2/2 |
-|---|---|---|---|---|---|---|---|
-| tsim | TN01 | 2/2 (WGD) | 0.80 | 2/2 | 72 | 8,124 | **0** |
-| tsim | TN02 | 2/2 (WGD) | 0.65 | 2/2 | 2 | 4,935 | **0** |
-| tsim | TN03 | 2/2 (WGD) | 0.71 | 1/1 ✗ | **0** | 7,133 | 50 |
-| tsim | TN04 | 2/1 (triploid) | 0.67 | 2/1 | 5,284 | **0** | 5,172 |
-| tsim | TN05 | 2/1 (triploid) | 0.59 | 2/1 | 2,991 | **0** | 3,179 |
-| tsim | TN06 | 2/1 (triploid) | 0.78 | 2/1 | 5,174 | **0** | 5,621 |
-| tsim | TN07 | 2/1 (triploid) | 0.86 | 2/1 | 6,880 | **0** | 7,136 |
-| tsim | TN08 | 1/1 | 0.73 | 1/1 | **0** | 3,830 | 634 |
-| tsim | TN09 | 1/1 | 0.85 | 1/1 | **0** | 6,760 | 501 |
-| tsim | TN10 | 1/1 | 0.51 | 1/1 | **0** | 1,716 | 110 |
-| tsim2 | TN01 | 2/2 (WGD) | 0.91 | 2/2 | 127 | 9,872 | **0** |
-| tsim2 | TN02 | 2/2 (WGD) | 0.83 | 2/2 | 140 | 9,104 | **0** |
-| tsim2 | TN03 | 2/2 (WGD) | 0.71 | 1/1 ✗ | **0** | 7,743 | 82 |
-| tsim2 | TN04 | 2/2 (WGD) | 0.45 | 2/2 | 184 | 3,212 | **0** |
-| tsim2 | TN05 | 2/2 (WGD) | 0.54 | 2/2 | 1 | 4,594 | **0** |
-| tsim2 | TN06 | 2/2 (WGD) | 0.78 | 2/2 | 141 | 7,610 | **0** |
-| tsim2 | TN07 | 2/1 (triploid) | 0.67 | 2/1 | 5,789 | **0** | 5,852 |
-| tsim2 | TN08 | 2/1 (triploid) | 0.41 | 2/1 | 1,706 | **0** | 1,706 |
-| tsim2 | TN09 | 2/1 (triploid) | 0.50 | 2/1 | 3,569 | **0** | 3,398 |
-| tsim2 | TN10 | 2/1 (triploid) | 0.77 | 2/1 | 2,594 | **0** | 3,143 |
-| tsim2 | TN11 | 1/1 | 0.79 | 1/1 | **0** | 5,830 | 83 |
-| tsim2 | TN12 | 1/1 | 0.55 | 1/1 | **0** | 2,045 | 438 |
-| tsim2 | TN13 | 1/1 | 0.62 | 1/1 | **0** | 2,791 | 388 |
-| tsim2 | TN14 | 1/1 | 0.79 | 1/1 | **0** | 6,036 | 660 |
-| tsim2 | TN15 | 1/1 | 0.76 | 1/1 | **0** | 4,967 | 495 |
-| tsim2 | TN16 | 1/1 | 0.59 | 1/1 | **0** | 1,476 | 240 |
+| cohort | tumor | truth | purity | best | 1/1 | 2/1 | 2/2 | 2/1 at median |
+|---|---|---|---|---|---|---|---|---|
+| tsim | TN01 | 2/2 (WGD) | 0.80 | 2/2 | 72 | 8,124 | **0** | |
+| tsim | TN02 | 2/2 (WGD) | 0.65 | 2/2 | 2 | 4,935 | **0** | |
+| tsim | TN03 | 2/2 (WGD) | 0.71 | 1/1 ✗ | **0** | 7,133 | 50 | |
+| tsim | TN04 | 2/1 (triploid) | 0.67 | 2/1 at median | 5,864 | 581 | 5,753 | **0** |
+| tsim | TN05 | 2/1 (triploid) | 0.59 | 2/1 at median | 5,763 | 2,772 | 5,951 | **0** |
+| tsim | TN06 | 2/1 (triploid) | 0.78 | 2/1 at median | 5,691 | 517 | 6,138 | **0** |
+| tsim | TN07 | 2/1 (triploid) | 0.86 | 2/1 at median | 6,977 | 97 | 7,233 | **0** |
+| tsim | TN08 | 1/1 | 0.73 | 1/1 | **0** | 3,830 | 634 | |
+| tsim | TN09 | 1/1 | 0.85 | 1/1 | **0** | 6,760 | 501 | |
+| tsim | TN10 | 1/1 | 0.51 | 1/1 | **0** | 1,716 | 110 | |
+| tsim2 | TN01 | 2/2 (WGD) | 0.91 | 2/2 | 127 | 9,872 | **0** | |
+| tsim2 | TN02 | 2/2 (WGD) | 0.83 | 2/2 | 140 | 9,104 | **0** | |
+| tsim2 | TN03 | 2/2 (WGD) | 0.71 | 1/1 ✗ | **0** | 7,743 | 82 | |
+| tsim2 | TN04 | 2/2 (WGD) | 0.45 | 2/2 | 184 | 3,212 | **0** | |
+| tsim2 | TN05 | 2/2 (WGD) | 0.54 | 2/2 | 1 | 4,594 | **0** | |
+| tsim2 | TN06 | 2/2 (WGD) | 0.78 | 2/2 | 141 | 7,610 | **0** | |
+| tsim2 | TN07 | 2/1 (triploid) | 0.67 | 2/1 | 5,789 | **0** | 5,852 | |
+| tsim2 | TN08 | 2/1 (triploid) | 0.41 | 2/1 | 1,706 | **0** | 1,706 | |
+| tsim2 | TN09 | 2/1 (triploid) | 0.50 | 2/1 | 3,569 | **0** | 3,398 | |
+| tsim2 | TN10 | 2/1 (triploid) | 0.77 | 2/1 at median | 7,979 | 5,385 | 8,528 | **0** |
+| tsim2 | TN11 | 1/1 | 0.79 | 1/1 | **0** | 5,830 | 83 | |
+| tsim2 | TN12 | 1/1 | 0.55 | 1/1 | **0** | 2,045 | 438 | |
+| tsim2 | TN13 | 1/1 | 0.62 | 1/1 | **0** | 2,791 | 388 | |
+| tsim2 | TN14 | 1/1 | 0.79 | 1/1 | **0** | 6,036 | 660 | |
+| tsim2 | TN15 | 1/1 | 0.76 | 1/1 | **0** | 4,967 | 495 | |
+| tsim2 | TN16 | 1/1 | 0.59 | 1/1 | **0** | 1,476 | 240 | |
 
-Right: 8 of 8 near-triploid, 9 of 9 diploid and 7 of 9 WGD tumors.
+Right: 8 of 8 near-triploid (5 of them through the fourth reading, where the run had moved its baseline), 9 of 9 diploid and 7 of 9 WGD tumors. The fourth reading changes no other output.
 
 **2/1 is clear-cut** (the other readings are thousands behind): a 2/1 level splits heterozygous SNPs to 1/(2+P) and (1+P)/(2+P), which no 1/1 reading reproduces without many extra CNAs. **1/1 against 2/2 is close** (tens to a few hundred): a WGD tumor of purity p looks exactly like a diploid tumor whose main clone 2p/(1+p) split into two halves, in coverage, BAF and even SNV VAFs. What tips the balance are the priors (a diploid subclone at exactly half of the main clone is a coincidence, a WGD predicts it) and the somatic SNVs where the diploid reading has no such half clone. Without the SNVs, 4 of 9 WGD tumors are recognised. So the line suggests a `--triploid` rerun, but between 1/1 and 2/2 it only points to the `##WGD evidence` line.
 
@@ -66,23 +66,23 @@ Share of clonal autosomal targets with the right total copy number, and the ploi
 
 | cohort | tumor | type | purity | default | with flag | ploidy truth / default / flag |
 |---|---|---|---|---|---|---|
-| tsim | TN01 | wgd | 0.80 | 0.1% | 99.0% (`--WGD`) | 4.03 / 2.02 / 4.02 |
-| tsim | TN02 | wgd | 0.65 | 0.1% | 99.8% (`--WGD`) | 4.02 / 2.02 / 4.02 |
-| tsim | TN03 | wgd | 0.71 | 0.1% | 99.4% (`--WGD`) | 3.98 / 1.98 / 3.98 |
-| tsim | TN04 | triploid | 0.67 | 53.7% | 99.2% (`--triploid`) | 3.05 / 2.59 / 3.05 |
-| tsim | TN05 | triploid | 0.59 | 62.0% | 99.7% (`--triploid`) | 3.02 / 3.28 / 3.01 |
-| tsim | TN06 | triploid | 0.78 | 2.1% | 99.4% (`--triploid`) | 3.04 / 2.07 / 3.03 |
-| tsim | TN07 | triploid | 0.86 | 3.7% | 99.8% (`--triploid`) | 3.06 / 2.13 / 3.06 |
-| tsim2 | TN01 | wgd | 0.91 | 0.1% | 99.7% (`--WGD`) | 4.03 / 2.02 / 4.02 |
-| tsim2 | TN02 | wgd | 0.83 | 0.1% | 99.9% (`--WGD`) | 3.99 / 1.99 / 3.99 |
-| tsim2 | TN03 | wgd | 0.71 | 0.1% | 99.9% (`--WGD`) | 3.97 / 1.98 / 3.97 |
-| tsim2 | TN04 | wgd | 0.45 | 0.1% | 99.8% (`--WGD`) | 4.02 / 2.01 / 4.01 |
-| tsim2 | TN05 | wgd | 0.54 | 0.1% | 99.6% (`--WGD`) | 3.98 / 1.99 / 3.98 |
-| tsim2 | TN06 | wgd | 0.78 | 0.1% | 99.5% (`--WGD`) | 4.00 / 2.00 / 4.01 |
-| tsim2 | TN07 | triploid | 0.67 | 3.5% | 99.9% (`--triploid`) | 3.06 / 2.14 / 3.06 |
-| tsim2 | TN08 | triploid | 0.41 | 2.7% | 99.0% (`--triploid`) | 3.05 / 2.06 / 3.05 |
-| tsim2 | TN09 | triploid | 0.50 | 1.4% | 99.1% (`--triploid`) | 3.01 / 2.01 / 3.01 |
-| tsim2 | TN10 | triploid | 0.77 | 32.7% | 98.6% (`--triploid`) | 3.03 / 3.82 / 3.04 |
+| tsim | TN01 | wgd | 0.80 | 0.1% | 99.0% (`--WGD`) | 4.03 / 2.02 / 4.02 | |
+| tsim | TN02 | wgd | 0.65 | 0.1% | 99.8% (`--WGD`) | 4.02 / 2.02 / 4.02 | |
+| tsim | TN03 | wgd | 0.71 | 0.1% | 99.4% (`--WGD`) | 3.98 / 1.98 / 3.98 | |
+| tsim | TN04 | 2/1 (triploid) | 0.67 | 2/1 at median | 5,864 | 581 | 5,753 | **0** |
+| tsim | TN05 | 2/1 (triploid) | 0.59 | 2/1 at median | 5,763 | 2,772 | 5,951 | **0** |
+| tsim | TN06 | 2/1 (triploid) | 0.78 | 2/1 at median | 5,691 | 517 | 6,138 | **0** |
+| tsim | TN07 | 2/1 (triploid) | 0.86 | 2/1 at median | 6,977 | 97 | 7,233 | **0** |
+| tsim2 | TN01 | wgd | 0.91 | 0.1% | 99.7% (`--WGD`) | 4.03 / 2.02 / 4.02 | |
+| tsim2 | TN02 | wgd | 0.83 | 0.1% | 99.9% (`--WGD`) | 3.99 / 1.99 / 3.99 | |
+| tsim2 | TN03 | wgd | 0.71 | 0.1% | 99.9% (`--WGD`) | 3.97 / 1.98 / 3.97 | |
+| tsim2 | TN04 | wgd | 0.45 | 0.1% | 99.8% (`--WGD`) | 4.02 / 2.01 / 4.01 | |
+| tsim2 | TN05 | wgd | 0.54 | 0.1% | 99.6% (`--WGD`) | 3.98 / 1.99 / 3.98 | |
+| tsim2 | TN06 | wgd | 0.78 | 0.1% | 99.5% (`--WGD`) | 4.00 / 2.00 / 4.01 | |
+| tsim2 | TN07 | triploid | 0.67 | 3.5% | 99.9% (`--triploid`) | 3.06 / 2.14 / 3.06 | |
+| tsim2 | TN08 | triploid | 0.41 | 2.7% | 99.0% (`--triploid`) | 3.05 / 2.06 / 3.05 | |
+| tsim2 | TN09 | triploid | 0.50 | 1.4% | 99.1% (`--triploid`) | 3.01 / 2.01 / 3.01 | |
+| tsim2 | TN10 | 2/1 (triploid) | 0.77 | 2/1 at median | 7,979 | 5,385 | 8,528 | **0** |
 
 Diploid tumors are right without a flag (99.4-100.0% of clonal targets). `--triploid` estimates the purity of the 2/1 cells from the BAF of the arms at the median level: 0.675, 0.575, 0.775, 0.825, 0.675, 0.400, 0.475, 0.775 (truth 0.673, 0.592, 0.777, 0.863, 0.672, 0.407, 0.496, 0.768), also at purity 0.4-0.5.
 
@@ -95,7 +95,7 @@ From top to bottom: coverage ratio with the expected level (truth) and the level
 ![TN01_T](TN01_T_genome.png)
 
 ```
-##Baseline likelihoods (median coverage level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 80 segments, 275 somatic SNVs (SNV part: 1/1 0, 2/1 94.2, 2/2 13.3), run baseline 1/1): 1/1: 71.9 (P(baseline) 2.4e-16, purity 0.89, subclones 0.35 0.75); 2/1: 8123.7 (P(baseline) 0e+00, purity 0.35, subclones 0.15); 2/2: 0 (P(baseline) 1e+00, purity 0.8, subclones 0.65); best: 2/2
+##Baseline likelihoods (the run's baseline level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 80 segments, 275 somatic SNVs (SNV part: 1/1 0, 2/1 94.2, 2/2 13.3), run baseline 1/1): 1/1: 71.9 (P(baseline) 2.4e-16, purity 0.89, subclones 0.35 0.75); 2/1: 8123.7 (P(baseline) 0e+00, purity 0.35, subclones 0.15); 2/2: 0 (P(baseline) 1e+00, purity 0.8, subclones 0.65); best: 2/2
 ##WGD evidence (baseline 1/1): SNV score 2/2 vs 1/1 baseline: 67.35 (log-likelihood ratio; 262 somatic SNVs in CN-neutral regions, clonal peak at VAF 0.438, 73 SNVs in the extra WGD peak at VAF 0.219; >= 20 is strong evidence for 2/2); clone 0.45 is 0.51 of the main clone 0.875, which is also how a WGD tumor of purity 0.778 looks without --WGD (coverage and BAF can not tell the two apart); Bielski et al. 2018 (major CN >= 2 on > 50% of the autosomes): 0.025 - not met; LOH fraction: 0.01 (> 0.5 hints at WGD); ploidy: 2.01 (> 2.7 hints at WGD); whole genome duplication is suspected, try to rerun with WGD flag!
 ##Triploid evidence (baseline 1/1): arms at the median coverage level: 42 of 42; imbalanced (|BAF - 0.5| > 0.1): 0; median |BAF - 0.5|: 0.022 (0.13-0.21 with >= 0.5 imbalanced hints at a 2/1 baseline); baseline was moved to a lower BAF-balanced level, so the median level is not the baseline
 ```
@@ -105,7 +105,7 @@ From top to bottom: coverage ratio with the expected level (truth) and the level
 ![TN02_T](TN02_T_genome.png)
 
 ```
-##Baseline likelihoods (median coverage level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 92 segments, 279 somatic SNVs (SNV part: 1/1 52.3, 2/1 289.5, 2/2 0), run baseline 1/1): 1/1: 1.9 (P(baseline) 2.8e-01, purity 0.795, subclones 0.3); 2/1: 4934.6 (P(baseline) 0e+00, purity 0.245); 2/2: 0 (P(baseline) 7.2e-01, purity 0.66, subclones 0.35); best: 2/2
+##Baseline likelihoods (the run's baseline level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 92 segments, 279 somatic SNVs (SNV part: 1/1 52.3, 2/1 289.5, 2/2 0), run baseline 1/1): 1/1: 1.9 (P(baseline) 2.8e-01, purity 0.795, subclones 0.3); 2/1: 4934.6 (P(baseline) 0e+00, purity 0.245); 2/2: 0 (P(baseline) 7.2e-01, purity 0.66, subclones 0.35); best: 2/2
 ##WGD evidence (baseline 1/1): SNV score 2/2 vs 1/1 baseline: 24.98 (log-likelihood ratio; 251 somatic SNVs in CN-neutral regions, clonal peak at VAF 0.388, 64 SNVs in the extra WGD peak at VAF 0.194; >= 20 is strong evidence for 2/2); clone 0.4 is 0.52 of the main clone 0.775, which is also how a WGD tumor of purity 0.633 looks without --WGD (coverage and BAF can not tell the two apart); Bielski et al. 2018 (major CN >= 2 on > 50% of the autosomes): 0.015 - not met; LOH fraction: 0.013 (> 0.5 hints at WGD); ploidy: 2 (> 2.7 hints at WGD); whole genome duplication is suspected, try to rerun with WGD flag!
 ##Triploid evidence (baseline 1/1): arms at the median coverage level: 42 of 42; imbalanced (|BAF - 0.5| > 0.1): 0; median |BAF - 0.5|: 0.026 (0.13-0.21 with >= 0.5 imbalanced hints at a 2/1 baseline); baseline was moved to a lower BAF-balanced level, so the median level is not the baseline
 ```
@@ -115,7 +115,7 @@ From top to bottom: coverage ratio with the expected level (truth) and the level
 ![TN03_T](TN03_T_genome.png)
 
 ```
-##Baseline likelihoods (median coverage level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 79 segments, 274 somatic SNVs (SNV part: 1/1 6.9, 2/1 0, 2/2 10.4), run baseline 1/1): 1/1: 0 (P(baseline) 1e+00, purity 0.84, subclones 0.5 0.7); 2/1: 7132.8 (P(baseline) 0e+00, purity 0.53, subclones 0.15); 2/2: 50.3 (P(baseline) 1.2e-11, purity 0.725, subclones 0.35 0.6); best: 1/1
+##Baseline likelihoods (the run's baseline level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 79 segments, 274 somatic SNVs (SNV part: 1/1 6.9, 2/1 0, 2/2 10.4), run baseline 1/1): 1/1: 0 (P(baseline) 1e+00, purity 0.84, subclones 0.5 0.7); 2/1: 7132.8 (P(baseline) 0e+00, purity 0.53, subclones 0.15); 2/2: 50.3 (P(baseline) 1.2e-11, purity 0.725, subclones 0.35 0.6); best: 1/1
 ##WGD evidence (baseline 1/1): SNV score 2/2 vs 1/1 baseline: 79.28 (log-likelihood ratio; 266 somatic SNVs in CN-neutral regions, clonal peak at VAF 0.412, 76 SNVs in the extra WGD peak at VAF 0.206; >= 20 is strong evidence for 2/2); clone 0.425 is 0.52 of the main clone 0.825, which is also how a WGD tumor of purity 0.702 looks without --WGD (coverage and BAF can not tell the two apart); Bielski et al. 2018 (major CN >= 2 on > 50% of the autosomes): 0.009 - not met; LOH fraction: 0.019 (> 0.5 hints at WGD); ploidy: 1.99 (> 2.7 hints at WGD); whole genome duplication is suspected, try to rerun with WGD flag!
 ##Triploid evidence (baseline 1/1): arms at the median coverage level: 39 of 40; imbalanced (|BAF - 0.5| > 0.1): 0; median |BAF - 0.5|: 0.025 (0.13-0.21 with >= 0.5 imbalanced hints at a 2/1 baseline)
 ```
@@ -125,7 +125,7 @@ From top to bottom: coverage ratio with the expected level (truth) and the level
 ![TN04_T](TN04_T_genome.png)
 
 ```
-##Baseline likelihoods (median coverage level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 107 segments, 268 somatic SNVs (SNV part: 1/1 337.5, 2/1 197, 2/2 0), run baseline 1/1): 1/1: 5283.8 (P(baseline) 0e+00, purity 0.745, subclones 0.25); 2/1: 0 (P(baseline) 1e+00, purity 0.68); 2/2: 5172.2 (P(baseline) 0e+00, purity 1, subclones 0.25 0.75); best: 2/1; the 2/1 baseline fits better, consider rerunning with --triploid
+##Baseline likelihoods (the run's baseline level as 1/1, 2/1 or 2/2; the run moved its baseline below the median coverage level (median level 1.061 x baseline coverage), '2/1 at median' reads the median level as 2/1 as --triploid does; -2 log-likelihood above the best, 107 segments, 268 somatic SNVs (SNV part: 1/1 337.5, 2/1 197, 2/2 0, 2/1 at median 201.6), run baseline 1/1): 1/1: 5864.4 (P(baseline) 0e+00, purity 0.745, subclones 0.25); 2/1: 580.6 (P(baseline) 8.6e-127, purity 0.68); 2/2: 5752.8 (P(baseline) 0e+00, purity 1, subclones 0.25 0.75); 2/1 at median: 0 (P(baseline) 1e+00, purity 0.69); best: 2/1 at median; the 2/1 at median baseline fits better, consider rerunning with --triploid
 ##WGD evidence (baseline 1/1): SNV score 2/2 vs 1/1 baseline: 0 (log-likelihood ratio; 18 somatic SNVs in CN-neutral regions, clonal peak at VAF 0.362, 0 SNVs in the extra WGD peak at VAF 0.181; >= 20 is strong evidence for 2/2); Bielski et al. 2018 (major CN >= 2 on > 50% of the autosomes): 0.011 - not met; LOH fraction: 0 (> 0.5 hints at WGD); ploidy: 2.02 (> 2.7 hints at WGD)
 ##Triploid evidence (baseline 1/1): arms at the median coverage level: 39 of 43; imbalanced (|BAF - 0.5| > 0.1): 0.97; median |BAF - 0.5|: 0.125 (0.13-0.21 with >= 0.5 imbalanced hints at a 2/1 baseline); baseline was moved to a lower BAF-balanced level, so the median level is not the baseline
 ```
@@ -135,7 +135,7 @@ From top to bottom: coverage ratio with the expected level (truth) and the level
 ![TN05_T](TN05_T_genome.png)
 
 ```
-##Baseline likelihoods (median coverage level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 103 segments, 278 somatic SNVs (SNV part: 1/1 14.1, 2/1 0, 2/2 128.5), run baseline 1/1): 1/1: 2990.7 (P(baseline) 0e+00, purity 0.63, subclones 0.45); 2/1: 0 (P(baseline) 1e+00, purity 0.575); 2/2: 3179 (P(baseline) 0e+00, purity 0.885, subclones 0.35 0.6); best: 2/1; the 2/1 baseline fits better, consider rerunning with --triploid
+##Baseline likelihoods (the run's baseline level as 1/1, 2/1 or 2/2; the run moved its baseline below the median coverage level (median level 1.146 x baseline coverage), '2/1 at median' reads the median level as 2/1 as --triploid does; -2 log-likelihood above the best, 103 segments, 278 somatic SNVs (SNV part: 1/1 70.2, 2/1 56.1, 2/2 184.5, 2/1 at median 0), run baseline 1/1): 1/1: 5762.5 (P(baseline) 0e+00, purity 0.63, subclones 0.45); 2/1: 2771.8 (P(baseline) 0e+00, purity 0.575); 2/2: 5950.8 (P(baseline) 0e+00, purity 0.885, subclones 0.35 0.6); 2/1 at median: 0 (P(baseline) 1e+00, purity 0.595); best: 2/1 at median; the 2/1 at median baseline fits better, consider rerunning with --triploid
 ##WGD evidence (baseline 1/1): SNV score 2/2 vs 1/1 baseline: NA (6 somatic SNVs in CN-neutral regions, at least 10 needed); clone 0.35 is 0.52 of the main clone 0.675, which is also how a WGD tumor of purity 0.509 looks without --WGD (coverage and BAF can not tell the two apart); Bielski et al. 2018 (major CN >= 2 on > 50% of the autosomes): 0.006 - not met; LOH fraction: 0.012 (> 0.5 hints at WGD); ploidy: 2 (> 2.7 hints at WGD)
 ##Triploid evidence (baseline 1/1): arms at the median coverage level: 5 of 43; imbalanced (|BAF - 0.5| > 0.1): 0; median |BAF - 0.5|: 0.083 (0.13-0.21 with >= 0.5 imbalanced hints at a 2/1 baseline); baseline was moved to a lower BAF-balanced level, so the median level is not the baseline
 ```
@@ -145,7 +145,7 @@ From top to bottom: coverage ratio with the expected level (truth) and the level
 ![TN06_T](TN06_T_genome.png)
 
 ```
-##Baseline likelihoods (median coverage level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 119 segments, 271 somatic SNVs (SNV part: 1/1 0, 2/1 162.3, 2/2 274), run baseline 1/1): 1/1: 5173.5 (P(baseline) 0e+00, purity 0.835, subclones 0.3 0.6); 2/1: 0 (P(baseline) 1e+00, purity 0.795); 2/2: 5621.2 (P(baseline) 0e+00, purity 0.755, subclones 0.25); best: 2/1; the 2/1 baseline fits better, consider rerunning with --triploid
+##Baseline likelihoods (the run's baseline level as 1/1, 2/1 or 2/2; the run moved its baseline below the median coverage level (median level 1.05 x baseline coverage), '2/1 at median' reads the median level as 2/1 as --triploid does; -2 log-likelihood above the best, 119 segments, 271 somatic SNVs (SNV part: 1/1 0, 2/1 162.3, 2/2 274, 2/1 at median 77.3), run baseline 1/1): 1/1: 5690.5 (P(baseline) 0e+00, purity 0.835, subclones 0.3 0.6); 2/1: 517 (P(baseline) 5.4e-113, purity 0.795); 2/2: 6138.2 (P(baseline) 0e+00, purity 0.755, subclones 0.25); 2/1 at median: 0 (P(baseline) 1e+00, purity 0.79, subclones 0.3); best: 2/1 at median; the 2/1 at median baseline fits better, consider rerunning with --triploid
 ##WGD evidence (baseline 1/1): SNV score 2/2 vs 1/1 baseline: NA (7 somatic SNVs in CN-neutral regions, at least 10 needed); clone 0.375 is 0.45 of the main clone 0.825, which is also how a WGD tumor of purity 0.702 looks without --WGD (coverage and BAF can not tell the two apart); Bielski et al. 2018 (major CN >= 2 on > 50% of the autosomes): 0.002 - not met; LOH fraction: 0 (> 0.5 hints at WGD); ploidy: 2.01 (> 2.7 hints at WGD)
 ##Triploid evidence (baseline 1/1): arms at the median coverage level: 42 of 43; imbalanced (|BAF - 0.5| > 0.1): 1; median |BAF - 0.5|: 0.14 (0.13-0.21 with >= 0.5 imbalanced hints at a 2/1 baseline); baseline was moved to a lower BAF-balanced level, so the median level is not the baseline
 ```
@@ -155,19 +155,19 @@ From top to bottom: coverage ratio with the expected level (truth) and the level
 ![TN07_T](TN07_T_genome.png)
 
 ```
-##Baseline likelihoods (median coverage level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, 126 segments, 265 somatic SNVs (SNV part: 1/1 63.5, 2/1 0, 2/2 144.9), run baseline 1/1): 1/1: 6879.8 (P(baseline) 0e+00, purity 0.905, subclones 0.3 0.6); 2/1: 0 (P(baseline) 1e+00, purity 0.865); 2/2: 7135.9 (P(baseline) 0e+00, purity 1, subclones 0.3 0.9); best: 2/1; the 2/1 baseline fits better, consider rerunning with --triploid
+##Baseline likelihoods (the run's baseline level as 1/1, 2/1 or 2/2; the run moved its baseline below the median coverage level (median level 1.022 x baseline coverage), '2/1 at median' reads the median level as 2/1 as --triploid does; -2 log-likelihood above the best, 126 segments, 265 somatic SNVs (SNV part: 1/1 63.5, 2/1 0, 2/2 144.9, 2/1 at median 0), run baseline 1/1): 1/1: 6977 (P(baseline) 0e+00, purity 0.905, subclones 0.3 0.6); 2/1: 97.2 (P(baseline) 7.8e-22, purity 0.865); 2/2: 7233.1 (P(baseline) 0e+00, purity 1, subclones 0.3 0.9); 2/1 at median: 0 (P(baseline) 1e+00, purity 0.865); best: 2/1 at median; the 2/1 at median baseline fits better, consider rerunning with --triploid
 ##WGD evidence (baseline 1/1): SNV score 2/2 vs 1/1 baseline: NA (2 somatic SNVs in CN-neutral regions, at least 10 needed); Bielski et al. 2018 (major CN >= 2 on > 50% of the autosomes): 0.007 - not met; LOH fraction: 0.011 (> 0.5 hints at WGD); ploidy: 2 (> 2.7 hints at WGD)
 ##Triploid evidence (baseline 1/1): arms at the median coverage level: 39 of 41; imbalanced (|BAF - 0.5| > 0.1): 1; median |BAF - 0.5|: 0.147 (0.13-0.21 with >= 0.5 imbalanced hints at a 2/1 baseline); baseline was moved to a lower BAF-balanced level, so the median level is not the baseline
 ```
 
 ## 5. Real data
 
-On 100 CCLE cancer cell lines in tumor-only mode ([real-data tumor-only test](../benchmark/real_data_tumor_only_test.md)), the default baseline matched ABSOLUTE's clonal ploidy for 95% of near-diploid, 32% of near-triploid and none of the near-tetraploid lines. With `--triploid`, SF-295 and SNU-213 (ABSOLUTE ploidy 3.13 and 3.01) went from ploidy 2.00 to 3.05 and 3.00, and `##Baseline likelihoods` picked 2/1 for them and for RD-ES by more than 2,900.
+On 100 CCLE cancer cell lines in tumor-only mode ([real-data tumor-only test](../benchmark/real_data_tumor_only_test.md)), the default baseline matched ABSOLUTE's clonal ploidy for 95% of near-diploid, 32% of near-triploid and none of the near-tetraploid lines. With `--triploid`, SF-295 and SNU-213 (ABSOLUTE ploidy 3.13 and 3.01) went from ploidy 2.00 to 3.05 and 3.00, and `##Baseline likelihoods` picked 2/1 for them and for RD-ES by more than 2,900. Against karyotypes (36 lines), rerunning with `--triploid` whenever `##Baseline likelihoods` picks a 2/1 reading puts 24 lines in the right ploidy class (default 18, ABSOLUTE 22); 12 of the 13 karyotyped lines it advised are non-diploid. The fourth reading ("2/1 at median") found 16 of the 21 near-triploid lines among the 64 whose baseline the run had moved, where the three readings found none.
 
 ## How to work with a non-diploid tumor
 
 1. Run ClinCNV as usual and read the `##Baseline likelihoods`, `##Triploid evidence` and `##WGD evidence` lines.
-2. If 2/1 is best by a wide margin, or the triploid warning fires, rerun that tumor with `--triploid` (`--tumorSample`, plus `--normalSample` in tumor-normal mode).
+2. If a 2/1 reading (`2/1`, or `2/1 at median` when the run moved its baseline) is best by a wide margin, or the triploid warning fires, rerun that tumor with `--triploid` (`--tumorSample`, plus `--normalSample` in tumor-normal mode).
 3. If 2/2 is ahead, or `##WGD evidence` suggests it (SNV score >= 20), rerun with `--WGD` and compare the two outputs: the copy numbers double, coverage and BAF fit equally well. Somatic SNVs (`<TumorID>_somatic.tsv`) are the best tie-breaker; without them, use other knowledge of the tumor (ploidy from another assay, histology).
 4. Look at the BAF plot: arms at the median level with BAF at 1/3 and 2/3 mean 2/1, at 1/2 mean 1/1 or 2/2.
 

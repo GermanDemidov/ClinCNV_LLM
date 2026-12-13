@@ -242,6 +242,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
   # Without either, the median of the chromosome medians (above) stays the baseline.
   bafFileForBaseline = paste0(opt$bafFolder, "/", sample_name, ".tsv")
   baselineMoved = F
+  medianLevelForModel = 1
   # --triploid: the median level is the 2/1 baseline, BAF-balanced arms do not move it
   if (!opt$triploid & (!is.null(opt$guideBaseline) | (!is.null(opt$bafFolder) && file.exists(bafFileForBaseline) && file.info(bafFileForBaseline)$size > 0))) {
     allowedArmsForBaseline = NULL
@@ -268,6 +269,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
         if (sam_no_off) coverage.normalised.off[,sam_no_off] = coverage.normalised.off[,sam_no_off] / 2^(shiftOfCoverage / 2)
         print(paste("Baseline of", sample_name, "moved by", round(shiftOfCoverage, 4), "(log2 coverage ratio)"))
         baselineMoved = T
+        medianLevelForModel = 2^(-shiftOfCoverage / 2)
       } else if (length(shiftOfCoverage) > 1) {
         print("Several shifts of coverage specified! We do not apply any shift of coverage.")
       }
@@ -837,7 +839,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
                       ifelse(is.null(baf_file), 0, proportion_homozygous_high), ifelse(is.null(baf_file), 0, proportion_homozygous_low),
                       ifelse(is.null(baf_file), 0.5, proportion_heterozygous),
                       list(event=opt$scoreS, unusual=opt$penaltyUnusualCN, higherCopy=opt$penaltyHigherCopy, clone=opt$clonePenalty, halfClone=opt$clonePenalty),
-                      ifelse(opt$WGD, "2/2", ifelse(opt$triploid, "2/1", "1/1")))
+                      ifelse(opt$WGD, "2/2", ifelse(opt$triploid, "2/1", "1/1")), NULL, medianLevelForModel)
   }, error=function(e) paste("##Baseline likelihoods: NA (error:", conditionMessage(e), ")"))
   print(baselineLine)
   wgdLine = tryCatch(wgdEvidenceLine(readSomaticSNVs(opt$bafFolder, sample_name), callsForWGD, clonesForWGD,

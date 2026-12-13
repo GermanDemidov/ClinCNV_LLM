@@ -17,6 +17,7 @@ somaticCalling <- function(matrixOfLogFold) {
     # --triploid: 2/1 default state; purity P of the 2/1 cells from the BAF of the arms at the median level
     triploidPurity = NA
     baselineMovedTN = F
+    medianLevelForModelTN = 1
     if (opt$triploid) {
       triploidPurity = 1
       bafOfPair = tryCatch({
@@ -115,7 +116,11 @@ somaticCalling <- function(matrixOfLogFold) {
                 shiftOfCoverage = 0
               }
               if (length(shiftOfCoverage) == 1) {
-                if (!is.na(shiftOfCoverage) && shiftOfCoverage != 0) baselineMovedTN = T
+                if (!is.na(shiftOfCoverage) && shiftOfCoverage != 0) {
+                  baselineMovedTN = T
+                  # the median level on the square-root scale of the baseline model (log2 ratio x -> sqrt(2^x))
+                  medianLevelForModelTN = 2^(-shiftOfCoverage / 2)
+                }
                 matrixOfLogFold[,sam_no] = matrixOfLogFold[,sam_no] - shiftOfCoverage
                 if (sampleInOfftarget)
                   matrixOfLogFoldOff[,sam_no_off] = matrixOfLogFoldOff[,sam_no_off] - shiftOfCoverage
@@ -1026,7 +1031,7 @@ somaticCalling <- function(matrixOfLogFold) {
         baselineModelLine(coverageForModel, sdsForModel, bedFileForCluster, callsForWGD, bafForModel,
                           left_borders, right_borders, ends_of_chroms, 0, 0, ifelse(exists("multiplierOfSNVsDueToMapping"), multiplierOfSNVsDueToMapping, 0.5),
                           list(event=opt$scoreS, unusual=opt$penaltyUnusualCN, higherCopy=opt$penaltyHigherCopy, clone=opt$clonePenalty, halfClone=opt$clonePenalty),
-                          ifelse(opt$WGD, "2/2", ifelse(opt$triploid, "2/1", "1/1")), readSomaticSNVs(opt$bafFolder, tumorNameForSNVs))
+                          ifelse(opt$WGD, "2/2", ifelse(opt$triploid, "2/1", "1/1")), readSomaticSNVs(opt$bafFolder, tumorNameForSNVs), medianLevelForModelTN)
       }, error=function(e) paste("##Baseline likelihoods: NA (error:", conditionMessage(e), ")"))
       print(baselineLine)
       writeLines(c(paste0("##ANALYSISTYPE=CLINCNV_TUMOR_NORMAL_PAIR"), paste0( "##", clincnvVersion), paste0("##Analysis finished on: ", Sys.time()),  paste0("##estimated fdr: ", estimatedFDR), paste0("##gender of sample: ", genderOfSamples[germline_sample_no]), paste0("##ploidy: ", ploidyEst), paste0("##clonality by BAF (if != 1): ", paste(round(reportedClonalities, digits=3), collapse=";"), collapse = " "), wgdLine, triploidLine, baselineLine, somaticDenoiseLine), fileConn)     

@@ -1,4 +1,5 @@
-# Likelihoods of three baselines after calling: is the median coverage level 1/1, 2/1 or 2/2?
+# Likelihoods of the baseline after calling: is the run's baseline level 1/1, 2/1 or 2/2 (and, when the run moved
+# its baseline below the median level, is the median level 2/1)?
 #
 # The final calls cut the autosomal arms into segments (called CNAs and the stretches between them). For each
 # hypothesis h (baseline haplotype copies A0/B0 = 1/1, 2/1 or 2/2), each purity P of the baseline tumor cells
@@ -19,6 +20,12 @@ baselineModelCoverageError = 0.01
 baselineModelBafOverdispersion = 0.01
 baselineModelMinTargets = 5
 baselineHypotheses = list("1/1"=c(1,1), "2/1"=c(2,1), "2/2"=c(2,2))
+# When the run moved its baseline down to a lower allele-balanced level (tumor-only and tumor-normal default
+# runs do so), the three readings above are of that moved level. A near-triploid tumor then often fits "moved
+# level = 1/1" well, although --triploid (median level = 2/1) is the better model: on CCLE cell lines the
+# moved-baseline runs kept a ploidy of 2.2-2.6 where karyotypes and other tools say about 3. So a fourth
+# reading, "2/1 at median", reads the median coverage level (medianLevel on the run's square-root scale) as
+# 2/1: coverage and its error are divided by medianLevel, which is the same as a 2/1 baseline at that level.
 
 baselineModelSegments <- function(bed, calls, leftBorders, rightBorders, endsOfChroms) {
   segmentOfTarget = rep(NA, nrow(bed))
@@ -205,7 +212,7 @@ baselineModelSnvDeviance <- function(snvs, segmentOfSnv, baseline, candidate) {
 
 # One "##Baseline likelihoods" header line
 baselineModelLine <- function(coverage, sds, bed, calls, bafTable, leftBorders, rightBorders, endsOfChroms,
-                              propHomHigh, propHomLow, refShift, penalties, currentBaseline="1/1", snvs=NULL) {
+                              propHomHigh, propHomLow, refShift, penalties, currentBaseline="1/1", snvs=NULL, medianLevel=1) {
   segmentOfTarget = baselineModelSegments(bed, calls, leftBorders, rightBorders, endsOfChroms)
   seg = baselineModelSummaries(coverage, sds, bed, segmentOfTarget, bafTable, propHomHigh, propHomLow, refShift)
   if (length(seg$mean) < 3) return("##Baseline likelihoods: NA (too few segments)")
@@ -213,12 +220,21 @@ baselineModelLine <- function(coverage, sds, bed, calls, bafTable, leftBorders, 
   cloneGrid = seq(0.1, 0.95, by=0.05)
   # coarse purity grid, then a fine one (step 0.005) around the best coarse purity of each reading: a grid
   # step of 0.025 already costs more than the priors between readings when there are many segments
-  candidates = lapply(baselineHypotheses, function(h) {
-    coarse = baselineModelHypothesis(seg, h, purityGrid, cloneGrid, penalties)
+  fitReading = function(segUsed, h) {
+    coarse = baselineModelHypothesis(segUsed, h, purityGrid, cloneGrid, penalties)
     fineGrid = seq(max(0.2, coarse[[1]]$purity - 0.025), min(1, coarse[[1]]$purity + 0.025), by=0.005)
-    both = c(coarse, baselineModelHypothesis(seg, h, fineGrid, cloneGrid, penalties))
+    both = c(coarse, baselineModelHypothesis(segUsed, h, fineGrid, cloneGrid, penalties))
     both[order(sapply(both, function(x) x$score))[1:min(baselineModelTopK, length(both))]]
-  })
+  }
+  hypotheses = baselineHypotheses
+  candidates = lapply(hypotheses, function(h) fitReading(seg, h))
+  if (!is.na(medianLevel) && abs(medianLevel - 1) > 0.01) {
+    segMedian = seg
+    segMedian$mean = seg$mean / medianLevel
+    segMedian$error = seg$error / medianLevel
+    candidates[["2/1 at median"]] = fitReading(segMedian, c(2,1))
+    hypotheses[["2/1 at median"]] = c(2,1)
+  }
   snvText = ""
   segmentOfSnv = NULL
   if (!is.null(snvs) && nrow(snvs) > 0) {
@@ -232,7 +248,7 @@ baselineModelLine <- function(coverage, sds, bed, calls, bafTable, leftBorders, 
   # SNVs choose among the best coverage/BAF candidates of each reading (purity and clones)
   results = list(); snvPart = c()
   for (h in names(candidates)) {
-    totals = sapply(candidates[[h]], function(x) x$score + ifelse(is.null(segmentOfSnv), 0, baselineModelSnvDeviance(snvs, segmentOfSnv, baselineHypotheses[[h]], x)))
+    totals = sapply(candidates[[h]], function(x) x$score + ifelse(is.null(segmentOfSnv), 0, baselineModelSnvDeviance(snvs, segmentOfSnv, hypotheses[[h]], x)))
     results[[h]] = candidates[[h]][[which.min(totals)]]
     results[[h]]$score = min(totals)
     snvPart[h] = min(totals) - candidates[[h]][[which.min(totals)]]$score
@@ -246,14 +262,15 @@ baselineModelLine <- function(coverage, sds, bed, calls, bafTable, leftBorders, 
   parts = sapply(names(results), function(h) paste0(h, ": ", round(delta[h], 1), " (P(baseline) ", format(signif(weights[h], 2), scientific=T), ", purity ", results[[h]]$purity,
                                                     ifelse(length(results[[h]]$clones) > 1, paste0(", subclones ", paste(results[[h]]$clones[-1], collapse=" ")), ""), ")"))
   best = names(scores)[which.min(scores)]
-  line = paste0("##Baseline likelihoods (median coverage level as 1/1, 2/1 or 2/2; -2 log-likelihood above the best, ", length(seg$mean), " segments", snvText, ", run baseline ", currentBaseline, "): ",
+  movedText = ifelse("2/1 at median" %in% names(results), paste0("; the run moved its baseline below the median coverage level (median level ", round(medianLevel^2, 3), " x baseline coverage), '2/1 at median' reads the median level as 2/1 as --triploid does"), "")
+  line = paste0("##Baseline likelihoods (the run's baseline level as 1/1, 2/1 or 2/2", movedText, "; -2 log-likelihood above the best, ", length(seg$mean), " segments", snvText, ", run baseline ", currentBaseline, "): ",
                 paste(parts, collapse="; "), "; best: ", best)
   if (best != currentBaseline & delta[currentBaseline] >= penalties$event) {
     if (setequal(c(best, currentBaseline), c("1/1", "2/2"))) {
       # coverage and BAF can not tell them apart (see wgdEvidence.R): only priors and somatic SNVs decide
       line = paste0(line, "; 1/1 and 2/2 differ here only by priors and somatic SNVs, see ##WGD evidence before rerunning")
     } else {
-      flag = c("1/1"="the default diploid model", "2/1"="--triploid", "2/2"="--WGD")[best]
+      flag = c("1/1"="the default diploid model", "2/1"="--triploid", "2/2"="--WGD", "2/1 at median"="--triploid")[best]
       line = paste0(line, "; the ", best, " baseline fits better, consider rerunning with ", flag)
     }
   }

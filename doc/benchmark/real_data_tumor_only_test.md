@@ -1,38 +1,103 @@
 # ClinCNV on real data: tumor-only somatic CNAs in 100 cancer cell line exomes
 
-This report answers one question: **if a tumor exome is sequenced without a matched normal, how well do ClinCNV's
-tumor-only calls match an independent measurement of the same tumor's copy number?**
+**If you sequence a tumor exome without a matched normal, what can ClinCNV's tumor-only mode tell you?** We ran it on
+100 cancer cell line exomes from CCLE and compared every call with SNP arrays of the same cell lines, an independent
+measurement made with a different technology. Twenty-six non-cancerous fibroblast exomes from the same capture kit
+served as the normal background (no matched normals).
 
-No open-access tumor-normal exome pairs with an independent answer key could be found, so we used cancer cell lines. For
-the answer key we used SNP arrays of the same cell lines: arrays measure copy number with a different technology, so
-they are independent of the sequencing data. **The arrays are tumor-only too**: CCLE ran no matched normal for the cell
-lines, and the array copy numbers are relative to a pool of unrelated normal arrays. So the answer key has the same
-blind spot as ClinCNV: neither knows for sure which copy level of a tumor is "2 copies" (see "Which level is 2 copies").
+## What to expect
 
-## In short
+![What to expect](images/real_data_tumor_only_summary.png)
 
-- **Large CNAs are found reliably.** Of the array CNAs spanning more than 300 exome targets (roughly an arm or more),
-  ClinCNV finds **98% of gains and 91% of losses**. Of the CNAs spanning 100-300 targets, 90% and 82-85%.
-- **Over the whole genome**, ClinCNV gets the direction (gain or loss) right for **97% of the array-gained** and
-  **92% of the array-lost** exome targets.
-- **Calls with a tumor cell fraction of 0.3 or more are right**: 97% of such gains and 86% of such losses agree with the
-  array. Calls below 0.3 are mostly noise (see "Low-level calls").
-- **Use on-target coverage only, or off-target windows of 100 kb with known CNV regions masked.** Both give the
-  numbers above. Off-target windows of 50 kb without masking find no more CNAs, but triple the number of calls and add
-  noise: precision of losses drops from 81% to 69%.
-- **Purity is right**: ClinCNV finds a main clone at 0.88-1.0 in 96 of 100 cell lines (ABSOLUTE from the arrays: 0.90-1.0).
-- **The weak point is the copy level that counts as "2 copies" in tumors that are not near-diploid.** ClinCNV picks the
-  right level for 95% of near-diploid lines, 39% of near-triploid lines and no near-tetraploid line. Rerun with
-  `--triploid`, 24 of 25 near-triploid lines (by the consensus of other tools) get the right ploidy. Two new tools help
-  here: the `##Triploid evidence` warning with the `--triploid` flag, and the `##Baseline likelihoods` line (see below and
-  [Working with non-diploid tumors](../nondiploid_tumors/README.md)).
-- **When the baseline test says 2/1, the tumor is non-diploid.** All 7 lines with a karyotype where it said 2/1 have a modal number of 63-116
-  chromosomes. No karyotypically diploid line got a 2/1 reading. Following the advice, ClinCNV's ploidy class agrees with
-  the karyotype as often as ABSOLUTE's does (61%). The 11 lines where the test disagreed with ABSOLUTE turned out to be
-  lines where ABSOLUTE disagrees with every other tool (PICNIC, PureCN) and with the karyotypes. The array-based answer
-  key is itself a tumor-only estimate (see "The baseline test on real data").
-- **The WGD hint now rarely gives false alarms**: after the fix (PR #49), the Bielski criterion fires in 2 of 49 lines
-  without doubling, but also only in 11 of 50 doubled lines. In tumor-only mode a doubled tumor usually looks diploid.
+- **Large CNAs are found reliably (a).** ClinCNV finds **98% of gains and 91% of losses** that span more than 300 exome
+  targets (about an arm or more), and 90% and 85% of those spanning 100-300 targets. Over the whole genome it gets the
+  direction right for **97% of array-gained** and **92% of array-lost** exome targets.
+- **Calls present in at least 30% of the cells are right (b).** 97% of such gains and 86% of such losses agree with the
+  array. Calls in fewer cells are mostly noise: the flat fibroblasts get them too.
+- **On-target coverage is enough (c).** Adding 100 kb off-target windows with known CNV regions masked gives the same
+  result. Unmasked 50 kb windows triple the number of calls without finding more CNAs.
+- **Purity is right.** ClinCNV finds a main clone at 0.88-1.0 in 96 of 100 cell lines (ABSOLUTE from the arrays: 0.90-1.0).
+- **Ploidy needs a look at the header.** ClinCNV picks the right "2 copies" level for near-diploid tumors. In
+  near-triploid tumors the default run often reads 3 copies as 2. The output header now tells you when this happened
+  for 22 of 27 near-triploid lines, and rerunning with `--triploid` fixes almost every such tumor (see [Ploidy](#ploidy-which-level-is-2-copies)).
+
+## Tips for tumor-only calling
+
+1. **Use a normal background from the same capture kit**, as many samples as you have (here 26 fibroblast lines).
+2. **Use on-target coverage only**, or add off-target windows of 100 kb with common CNV regions and segmental
+   duplications masked. Avoid small unmasked off-target windows in exomes.
+3. **Trust calls by their clonality.** The `Purity` column is the fraction of cells carrying a call. Calls at 0.3 or
+   more are 93-98% right for gains and 79-93% for losses. Below 0.3 they are mostly batch noise, so filter them out
+   unless you look for small subclones.
+4. **Read the `##Triploid evidence` and `##Baseline likelihoods` header lines.** When either one advises
+   `--triploid`, rerun with it. The advice is reliable: 12 of the 13 karyotyped lines that got it from
+   `##Baseline likelihoods` are non-diploid.
+5. **A doubled genome (2/2) looks like a diploid one without a matched normal.** If you suspect WGD, use `--WGD` or,
+   better, a tumor-normal run with somatic SNVs.
+
+## What the calls look like
+
+One page per tumor shows the array (log R ratio, BAF, allele-specific copy number from an ASCAT-like fit with
+ABSOLUTE's purity and ploidy) above the exome, in the style of Fig. 4 of the
+[ClinCNV preprint](https://www.biorxiv.org/content/10.1101/837971v1.full). The exome coverage is drawn as raw copy
+number (2 x the ratio to the run's baseline, not corrected for ploidy), as in ClinCNV's IGV tracks. ClinCNV's calls sit
+on it at the raw levels they predict: the thick line is the total copy number, the thin line the major allele and the
+dashed line the minor allele. Colours are those of IGV `.seg` tracks: gains blue, losses red, copy-neutral LOH grey,
+darker for calls present in more cells. All 98 pages, best agreement first, are in the project files
+(`tumor-only-benchmark/per_tumor_array_vs_clincnv.pdf`).
+
+The best agreement (SNU-626). ABSOLUTE calls this line near-triploid with one genome doubling, while ClinCNV reads its
+most common level as 1/1, so every ClinCNV copy number is one lower than the array's. The pattern of gains and losses is
+the same.
+
+![SNU-626](images/real_data_tumor_only_fig4_SNU-626.png)
+
+A near-triploid line (SNU-213). The arms at the most common level have BAF around 0.33/0.67: this is what the
+`##Triploid evidence` warning looks for.
+
+![SNU-213](images/real_data_tumor_only_fig4_SNU-213.png)
+
+The worst agreement (G-401). The array is flat. ClinCNV calls a chr7p gain (seen in the exome coverage, so likely
+gained in culture after the array was made) and many low-level subclonal gains, the noise also seen in the fibroblasts.
+
+![G-401](images/real_data_tumor_only_fig4_G-401.png)
+
+## Ploidy: which level is 2 copies
+
+Without a matched normal, no tool knows for sure which coverage level of a tumor is "2 copies". A near-triploid tumor
+whose most common state is 2/1 looks like a diploid tumor with many changes; a doubled tumor (2/2) looks exactly like a
+diploid one. ClinCNV keeps the median coverage level as 2 copies unless it finds allele-balanced arms below it. Its
+calls still point in the right direction relative to the rest of the genome, so the CNA results above are not affected,
+but the copy numbers are then too low by a third.
+
+ClinCNV writes two header lines to catch this. `##Triploid evidence` checks whether the arms at the median level have the
+1/3-2/3 allele frequencies of a 2/1 state. `##Baseline likelihoods` fits the whole genome under each reading of the
+baseline (1/1, 2/1, 2/2 and, when the run moved its baseline, 2/1 at the median level) and says which needs the fewest
+and simplest CNAs. When the answer is a 2/1 reading, it advises `--triploid`.
+
+**How good is this advice?** The best ploidy truth for cell lines is the karyotype (modal chromosome number / 23,
+available for 36 of our lines). Following the advice, ClinCNV puts 24 of 36 lines in the right ploidy class (default
+18), more than the array-based ABSOLUTE (22), and calls one diploid line non-diploid. Near-tetraploid lines stay a weak
+point: in tumor-only mode they look diploid.
+
+![Ploidy against karyotype](images/real_data_tumor_only_ploidy_vs_karyotype.png)
+
+**Rerunning with `--triploid`** moves near-triploid lines to a ploidy of about 3. Of the 26 rerun lines that the other
+tools agree are near-triploid, 25 get the right ploidy class (6 by default).
+
+![--triploid reruns](images/real_data_tumor_only_triploid_reruns.png)
+
+**The fourth reading closes most of the remaining gap.** In 64 of the 100 tumors ClinCNV had moved its baseline below
+the median level; reading only the moved level, the test advised `--triploid` for none of the near-triploid ones among
+them. Reading the median level as 2/1 as well, it now advises it for 16 of the 21 near-triploid lines, at the cost of one
+diploid line (A-204).
+
+The array answer key (ABSOLUTE) is itself a tumor-only estimate and disagrees with every other tool on several lines.
+Details, and the lines where the tools disagree, are in [Ploidy in detail](#ploidy-in-detail).
+
+---
+
+# Technical details
 
 ## The data
 
@@ -44,8 +109,13 @@ blind spot as ClinCNV: neither knows for sure which copy level of a tumor is "2 
 | Raw array data | SNP6 CEL files of the same arrays (GEO GSE36139), processed with crlmm into log R ratio and BAF for the per-tumor pages | 98 tumors |
 | Purity, ploidy, WGD | ABSOLUTE estimates from the same SNP6 arrays (cBioPortal, `ccle_broad_2019`) | 99 tumors |
 
+No open-access tumor-normal exome pairs with an independent answer key could be found, so we used cancer cell lines.
+**The arrays are tumor-only too**: CCLE ran no matched normal for the cell lines, and the array copy numbers are relative
+to a pool of unrelated normal arrays. So the answer key has the same blind spot as ClinCNV about which level is 2 copies.
+
 ClinCNV 2.0 ran in tumor-only mode (`--onlyTumor`) on all 126 samples together, with default settings, on 153,193 exome
-targets and B-allele frequencies at common SNPs (gnomAD AF >= 1%, about 240,000 sites in the targets). It ran three
+targets and B-allele frequencies at common SNPs (gnomAD AF >= 1%, about 240,000 sites in the targets). The exome target
+list was derived from fibroblast coverage because the capture kit file is not distributed with the data. It ran three
 times, with different off-target coverage:
 
 | Setup | Off-target coverage |
@@ -53,8 +123,6 @@ times, with different off-target coverage:
 | **On-target only** (main results) | none |
 | **100 kb, masked** | 100 kb windows between targets; windows overlapping common CNV regions or segmental duplications are removed |
 | 50 kb | 50 kb windows between targets (48,178 windows), nothing removed |
-
-The exome target list was derived from fibroblast coverage because the capture kit file is not distributed with the data.
 
 ## How calls were compared with the arrays
 
@@ -68,10 +136,12 @@ log2 ratio) and a state from ClinCNV (copy number above, below or equal to 2). T
 
 An array only measures relative copy number: its log2 ratio 0 is the average copy level of the tumor, not 2 copies.
 ClinCNV instead decides which level is 2 copies. To score the calls independently of that decision, the array profile is
-shifted so that 0 is the level ClinCNV calls 2 copies. Whether that decision itself was right is checked separately
-against ABSOLUTE ploidy (see "Which level is 2 copies").
+shifted so that 0 is the level ClinCNV calls 2 copies. Whether that decision itself was right is checked separately (see
+"Ploidy in detail"). If the array profile were simply centred on its median instead (the usual way to read an array),
+loss recall would drop from 84% to 54% of targets (50 kb run): in the near-triploid lines where ClinCNV correctly moved
+its baseline, the median-centred array would make ClinCNV look wrong.
 
-### Two numbers for every result
+**Two numbers for every result:**
 
 1. **All array CNAs**: every array CNA counts, as if the arrays were perfect.
 2. **Confirmed by coverage**: array CNAs that leave no trace in the exome coverage of that tumor (coverage ratio against
@@ -79,7 +149,7 @@ against ABSOLUTE ploidy (see "Which level is 2 copies").
    the exomes later, and cell lines change in culture, so some array CNAs are no longer in the sequenced cells. This
    removed 7% of array losses and 8% of array gains of 10 or more targets.
 
-## Results
+## Full results
 
 On-target only (main setup):
 
@@ -90,7 +160,7 @@ On-target only (main setup):
 | ClinCNV calls confirmed by the array | 78% of 7,393 calls | | 81% of 2,274 calls | |
 | Called targets confirmed by the array | 65% | | 81% | |
 
-### On-target only, masked 100 kb off-target, or 50 kb off-target?
+**Off-target setups:**
 
 | | On-target only | + 100 kb masked | + 50 kb |
 |---|---|---|---|
@@ -105,9 +175,9 @@ On-target only (main setup):
 
 Masked 100 kb windows give the same result as on-target coverage alone, with slightly more losses found. Unmasked 50 kb
 windows are too noisy in exomes: each window has little coverage, and polymorphic CNV regions between targets look like
-CNAs. This is why the main results use on-target coverage only.
+CNAs.
 
-### By size (on-target only)
+**By size** (on-target only; the summary figure, panel a):
 
 | Array CNA size (exome targets) | Gains found: all | Gains found: confirmed | Losses found: all | Losses found: confirmed |
 |---|---|---|---|---|
@@ -117,11 +187,10 @@ CNAs. This is why the main results use on-target coverage only.
 | 101-300 | 90% | 90% | 82% | 85% |
 | more than 300 | 98% | 98% | 91% | 91% |
 
-The results table counts array CNAs of 10 or more targets only; the smaller ones are listed here. CNAs of fewer than 10
-targets are below ClinCNV's default minimum length for somatic calls (`--lengthS 9`) and are often single array probes in
-regions with few exome targets, so they are expected to be missed.
+CNAs of fewer than 10 targets are below ClinCNV's default minimum length for somatic calls (`--lengthS 9`) and are often
+single array probes in regions with few exome targets, so they are expected to be missed.
 
-### Precision by tumor cell fraction of the call (on-target only)
+**By cell fraction of the call** (on-target only; panel b):
 
 | Call cell fraction | Gains confirmed | Losses confirmed |
 |---|---|---|
@@ -131,8 +200,8 @@ regions with few exome targets, so they are expected to be missed.
 | 0.5-0.8 | 97% of 1,756 | 81% of 480 |
 | 0.8-1.0 | 98% of 2,306 | 93% of 924 |
 
-Keeping only calls with a cell fraction of 0.3 or more leaves 71 calls per tumor (instead of 97), of which 97% of gains and
-86% of losses are confirmed.
+Keeping only calls with a cell fraction of 0.3 or more leaves 71 calls per tumor (instead of 97), of which 97% of gains
+and 86% of losses are confirmed.
 
 ### Low-level calls, seen in the fibroblasts
 
@@ -144,32 +213,11 @@ subclonal chrX losses, which may be real (loss of one X is common in cultured ce
 are the low-level calls that the arrays don't confirm. A change of 15-20% of cells is also below what the arrays can show,
 so some of them may be real, but the fibroblasts suggest most are noise from batch differences between samples.
 
-## Every tumor, array next to exome
+## Ploidy in detail
 
-One page per tumor shows the array (log R ratio, BAF, allele-specific copy number from an ASCAT-like fit with ABSOLUTE's
-purity and ploidy) above the exome (coverage, BAF, ClinCNV's allele-specific copy number, on-target only), in the style of
-Fig. 4 of the [ClinCNV preprint](https://www.biorxiv.org/content/10.1101/837971v1.full). All 98 pages, best
-agreement first, are in the project files (`tumor-only-benchmark/per_tumor_array_vs_clincnv.pdf`). Three examples:
+### Against ABSOLUTE
 
-The best agreement (SNU-626). Note that ABSOLUTE calls this line near-triploid with one genome doubling, while ClinCNV
-reads its most common level as 1/1: every ClinCNV copy number is one lower than the array's.
-
-![SNU-626](images/real_data_tumor_only_fig4_SNU-626.png)
-
-A near-triploid line (SNU-213) where the arms at the most common level have BAF around 0.33/0.67: this is what the
-`##Triploid evidence` warning looks for.
-
-![SNU-213](images/real_data_tumor_only_fig4_SNU-213.png)
-
-The worst agreement (G-401). The array is flat; ClinCNV calls a chr7p gain (seen in the exome coverage, so likely gained
-in culture after the array) and many low-level subclonal gains, the noise also seen in the fibroblasts.
-
-![G-401](images/real_data_tumor_only_fig4_G-401.png)
-
-## Which level is 2 copies
-
-ABSOLUTE ploidy from the arrays gives the true average copy number of each line. ClinCNV's ploidy (from its clonal calls,
-cell fraction >= 0.8, masked 100 kb run) is within 0.5 of it for:
+ClinCNV's ploidy (from its clonal calls, cell fraction >= 0.8, masked 100 kb run) is within 0.5 of ABSOLUTE's for:
 
 | ABSOLUTE ploidy | Lines | ClinCNV ploidy within 0.5 |
 |---|---|---|
@@ -178,16 +226,10 @@ cell fraction >= 0.8, masked 100 kb run) is within 0.5 of it for:
 | above 3.5 (near-tetraploid) | 12 | 0% |
 
 In near-triploid lines, ClinCNV moves its baseline down to the true 2-copy level when it finds allele-balanced arms below
-the median level; in the others it keeps the median level, so 3 copies are reported as 2 and every call is shifted by one
-copy. The calls then still point in the right direction relative to the rest of the genome, which is why the CNA scores
-above are not affected. Near-tetraploid lines look like diploid lines in coverage and allele frequencies; only `--WGD`
-can tell ClinCNV that a tumor is doubled.
+the median level; in the others it keeps the median level, so 3 copies are reported as 2. Near-tetraploid lines look like
+diploid lines in coverage and allele frequencies; only `--WGD` can tell ClinCNV that a tumor is doubled.
 
-If the array profile were simply centred on its median instead (the usual way to read an array), loss recall would drop
-from 84% to 54% of targets (50 kb run): in the near-triploid lines where ClinCNV correctly moved its baseline, the
-median-centred array would make ClinCNV look wrong. That's why the main scoring uses ClinCNV's own baseline.
-
-### The triploid warning and `--triploid`
+### The triploid warning
 
 When most arms at the median coverage level are allele-imbalanced with |BAF - 0.5| of 0.13-0.21 (the 1/3 vs 2/3 of a 2/1
 state at high purity), the `##Triploid evidence` header line says "a triploid (2/1) baseline is suspected, try to rerun
@@ -202,26 +244,21 @@ line:
 
 So the warning is rarely wrong for diploid lines, and in near-triploid lines it mostly fires where ClinCNV could not fix
 the baseline itself. Rerun with `--triploid`, SF-295 went from ploidy 2.00 to 3.05 and SNU-213 from 2.00 to 3.00
-(ABSOLUTE: 3.13 and 3.01).
+(ABSOLUTE: 3.13 and 3.01). The three near-diploid lines where the warning fired (MCAS, MOLM-16, NB-4) are not diploid by
+any other measure (see below).
 
-The three near-diploid lines where the warning fired (MCAS, MOLM-16, NB-4) are not diploid by any other measure: see
-the next section.
+### The baseline test against ABSOLUTE
 
-## The baseline test on real data, and what the "truth" is
-
-The `##Baseline likelihoods` line compares three readings of the run's baseline level (1/1, 2/1, 2/2) after calling.
-Each reading's segments get their best allele-specific state and the totals are compared, using coverage, BAF and ClinCNV's
-priors (how it works and its results on 26 simulated tumors: [Working with non-diploid tumors](../nondiploid_tumors/README.md)).
-All 126 samples were rerun with the final code (on-target only).
-
-Without a matched normal there are no somatic SNVs, and then a 2/2 genome looks exactly like a 1/1 genome (see the WGD
-section of the [somatic manual](../somatic_CNA_analysis.md#whole-genome-duplication)). The line therefore only advises a
-rerun for 2/1 (`--triploid`), never between 1/1 and 2/2. What matters on real data is how often a 2/1 reading is right.
-
-### Against ABSOLUTE: half right, and 11 "false" 2/1 calls
+The `##Baseline likelihoods` line compares readings of the run's baseline level (1/1, 2/1, 2/2) after calling. Each
+reading's segments get their best allele-specific state and the totals are compared, using coverage, BAF and ClinCNV's
+priors (how it works and its results on 26 simulated tumors:
+[Working with non-diploid tumors](../nondiploid_tumors/README.md)). All 126 samples were rerun with the final code
+(on-target only). Without a matched normal there are no somatic SNVs, and then a 2/2 genome looks exactly like a 1/1
+genome (see the WGD section of the [somatic manual](../somatic_CNA_analysis.md#whole-genome-duplication)). The line
+therefore only advises a rerun for 2/1 (`--triploid`), never between 1/1 and 2/2.
 
 For every line, the reading that matches ABSOLUTE is the one that brings ClinCNV's ploidy closest to ABSOLUTE's (x1 for
-1/1, x1.5 for 2/1, x2 for 2/2).
+1/1, x1.5 for 2/1, x2 for 2/2). Three readings, before the fourth was added:
 
 | Reading that matches ABSOLUTE | Lines | Test says 1/1 | Test says 2/1 | Test says 2/2 |
 |---|---|---|---|---|
@@ -233,11 +270,10 @@ So against ABSOLUTE the test finds 8 of 16 lines with a 2/1 baseline, and picks 
 and 4 near-tetraploid by ABSOLUTE).
 
 **Why it picks 2/1 in those 11 lines.** It is not low clonality: in both groups only 5-7% of the called genome is clonal.
-In the exome, the false 2/1 lines look almost like the true ones. At the run's baseline level, 83% of the arms are
+In the exome, the "false" 2/1 lines look almost like the true ones. At the run's baseline level, 83% of the arms are
 allele-imbalanced (|BAF - 0.5| around 0.17, the 1/3-2/3 of a 2/1 state) against 98% in the true 2/1 lines. The remaining
-balanced arms sit at the same coverage.
-
-Malme-3M shows what the model does with such a genome (per-segment fits from the model's own input):
+balanced arms sit at the same coverage. Malme-3M shows what the model does with such a genome (per-segment fits from the
+model's own input):
 
 - 9 large segments at the baseline coverage have a BAF of 0.65-0.68, 3 have 0.56-0.58, and 8 are copy-neutral LOH.
 - **Read as 1/1**, every imbalanced segment needs its own event: a 2/0 subclone at 35% of the cells. Each pays the event
@@ -250,7 +286,7 @@ Malme-3M shows what the model does with such a genome (per-segment fits from the
 **A stronger balanced-arm penalty was tried and dropped.** Penalising balanced states under a 2/1 reading changed
 nothing: the model then explains the balanced segments with nearly balanced states (3/2, or 2/2 at a slightly different
 coverage). The balanced segments only fit BAF 0.5 a little better than 0.6 (about 40 in -2 log-likelihood for a whole
-arm), because exome BAF is noisy. A per-arm penalty would have to be about 500 per balanced arm to remove the false
+arm), because exome BAF is noisy. A per-arm penalty would have to be about 500 per balanced arm to remove the "false"
 calls. It would also cost true 2/1 calls (SF-295 has 2 balanced segments at its baseline level). And it would only help
 if ABSOLUTE were right about these lines, which it mostly is not.
 
@@ -270,7 +306,8 @@ We collected every other ploidy measurement we could find for the same lines:
 The tools disagree a lot: ABSOLUTE and PICNIC put a line in the same ploidy class (below 2.5, 2.5-3.5, above 3.5) for only
 28 of 48 lines, and the correlation of the ploidies between any two tools is 0.4-0.75.
 
-**Against the karyotype** (36 lines: 16 diploid, 12 triploid, 8 tetraploid by modal number), ploidy class agreement:
+**Against the karyotype** (36 lines: 16 diploid, 12 triploid, 8 tetraploid by modal number; the figure in
+[Ploidy](#ploidy-which-level-is-2-copies)), ploidy class agreement:
 
 | Tool | Lines | Same class as karyotype | Diploid | Triploid | Tetraploid | Diploid line called non-diploid |
 |---|---|---|---|---|---|---|
@@ -279,21 +316,24 @@ The tools disagree a lot: ABSOLUTE and PICNIC put a line in the same ploidy clas
 | PureCN (Sanger WES) | 24 | 58% | 10/11 | 2/8 | 2/5 | 1 |
 | PureCN (Broad WES) | 33 | 73% | 14/15 | 7/10 | 3/8 | 1 |
 | ClinCNV, default | 36 | 50% | 16/16 | 2/12 | 0/8 | 0 |
-| **ClinCNV, following the 2/1 advice** | 36 | **61%** | **16/16** | 6/12 | 0/8 | **0** |
+| ClinCNV, following the advice of the three-reading test | 36 | 61% | 16/16 | 6/12 | 0/8 | 0 |
+| **ClinCNV, following the advice of the four-reading test** | 36 | **67%** | 15/16 | **9/12** | 0/8 | 1 |
 
-- **Every one of the 7 lines where the test picked 2/1 is non-diploid by karyotype** (4 triploid, 3 tetraploid), including
-  the "false" MOLM-16 (85 chromosomes), NB-4 (78), SIG-M5 (78) and Malme-3M (82), which ABSOLUTE calls 1.6-2.0.
-- No karyotypically diploid line got a 2/1 reading.
-- Following the advice, ClinCNV agrees with the karyotype as often as ABSOLUTE does, and never calls a diploid line
-  non-diploid.
-- In the 8 karyotypically tetraploid lines the test never picks 1/1 (3 x 2/1, 5 x 2/2), but it also picks 2/2 in 6 of the 16
-  diploid lines, so 2/2 can't be used without somatic SNVs.
+"Following the advice" means: rerun with `--triploid` when `##Baseline likelihoods` picks a 2/1 reading, else keep
+the default run.
 
-**Against the consensus of the other tools** (79 lines where most of ABSOLUTE, PICNIC and the two PureCN runs agree), the
-picture is the same. ClinCNV following the 2/1 advice gets 38/38 diploid, 15/27 triploid and 0/14 tetraploid lines
-right; by default it gets 6/27 triploid lines right.
+- **12 of the 13 karyotyped lines where the test picked a 2/1 reading are non-diploid by karyotype** (9 triploid, 3
+  tetraploid), including MOLM-16 (85 chromosomes), NB-4 (78), SIG-M5 (78) and Malme-3M (82), which ABSOLUTE calls
+  1.6-2.0. The exception is A-204 (46 chromosomes, diploid by every tool), picked by the fourth reading with a small
+  margin (900 ahead of 1/1).
+- In the 8 karyotypically tetraploid lines the test never picks 1/1 (3 x 2/1, 5 x 2/2), but it also picks 2/2 in 6 of
+  the 16 diploid lines, so 2/2 can't be used without somatic SNVs.
 
-The "false" 2/1 lines by the other tools:
+**Against the consensus of the other tools** (79 lines where most of ABSOLUTE, PICNIC and the two PureCN runs agree):
+ClinCNV by default gets 38/38 diploid, 6/27 triploid and 0/14 tetraploid lines right; following the three-reading test
+38/38, 14/27 and 0/14; following the four-reading test **37/38, 22/27** and 0/14.
+
+The lines where the three-reading test picked 2/1 against ABSOLUTE, by the other tools:
 
 | Line | ABSOLUTE | PICNIC | PureCN Sanger | PureCN Broad | Karyotype (modal / 23) |
 |---|---|---|---|---|---|
@@ -314,17 +354,14 @@ ABSOLUTE calls tetraploid, a 2/1 reading is still the right direction: non-diplo
 
 ### Pages with every tool
 
-For the 18 lines where the test and ABSOLUTE disagree about 2/1 (EW8 has no raw array data), one page per line shows:
-- the array, with its copy numbers read at ABSOLUTE's and at PICNIC's ploidy;
-- both PureCN profiles;
-- the exome;
-- ClinCNV by default and with `--triploid`.
+For the 18 lines where the test and ABSOLUTE disagree about 2/1 (EW8 has no raw array data), one page per line shows the
+array with its copy numbers read at ABSOLUTE's and at PICNIC's ploidy, both PureCN profiles, the exome, and ClinCNV by
+default and with `--triploid`. The title line lists every tool's ploidy and the karyotype. All pages are in the project
+files (`tumor-only-benchmark/disputed_ploidy_all_tools.pdf`).
 
-The title line lists every tool's ploidy and the karyotype. All pages are in the project files
-(`tumor-only-benchmark/disputed_ploidy_all_tools.pdf`). Two examples follow.
-
-MOLM-16: ABSOLUTE reads it as diploid (1/1) with LOH (1/0) of chromosomes 4 and 5. PICNIC, both PureCN runs and ClinCNV with
-`--triploid` read the same array and exome as mostly 2/1, with 2/0 on chromosomes 4 and 5, which fits the karyotype (85 chromosomes).
+MOLM-16: ABSOLUTE reads it as diploid (1/1) with LOH (1/0) of chromosomes 4 and 5. PICNIC, both PureCN runs and ClinCNV
+with `--triploid` read the same array and exome as mostly 2/1, with 2/0 on chromosomes 4 and 5, which fits the karyotype
+(85 chromosomes).
 
 ![MOLM-16 with every tool](images/real_data_tumor_only_tools_MOLM-16.png)
 
@@ -335,22 +372,44 @@ Malme-3M: near-tetraploid by karyotype (82 chromosomes). ABSOLUTE reads it as di
 ### Rerunning with `--triploid`
 
 Each of the 37 lines that are near-triploid by ABSOLUTE, or that got the triploid warning, was rerun alone with
-`--triploid`. The table compares ClinCNV's ploidy class with the consensus of the other tools (28 lines where that
-consensus exists: 25 triploid, 3 tetraploid) and with the karyotype (11 lines):
+`--triploid`. Of the 25 that the other tools agree are near-triploid, 24 got the right ploidy class (5 by default);
+all 8 karyotypically triploid ones did (2 by default). The table with the 8 lines added by the fourth reading follows.
+
+### The fourth reading: 2/1 at the median level
+
+When ClinCNV moves its baseline down to a lower allele-balanced level, that level is a real 2-copy level, so 1/1 is the
+right reading of it; but in a near-triploid tumor the run's ploidy then stays at 2.2-2.6 instead of about 3, and the
+three readings of the moved level never advise `--triploid`. The fourth reading, "2/1 at median", reads the median
+coverage level as 2/1, as `--triploid` does. It is added only when the run moved its baseline (by more than 1% of the
+coverage), and changes no other output (20 of 20 simulated output files identical apart from the header line).
+
+The 64 tumors with a moved baseline were rerun with the new code, and every line that got a 2/1 reading was rerun with
+`--triploid` (45 lines in all). Best reading against the consensus of the other tools (else ABSOLUTE's class) and
+against the karyotype:
+
+| Moved-baseline lines | Lines | 1/1 | 2/1 | 2/1 at median | 2/2 |
+|---|---|---|---|---|---|
+| near-diploid | 39 | 17 | 2 | 2 | 18 |
+| near-triploid | 21 | 5 | 0 | **16** | 0 |
+| near-tetraploid | 4 | 2 | 0 | 2 | 0 |
+| karyotype diploid | 15 | 8 | 0 | 1 | 6 |
+| karyotype triploid | 5 | 0 | 0 | **5** | 0 |
+| karyotype tetraploid | 4 | 0 | 1 | 0 | 3 |
+
+The two near-diploid "2/1 at median" lines are JHOS-4 (ABSOLUTE 1.67, but PICNIC and both PureCN runs 3.2-3.9, so most
+likely triploid) and A-204 (diploid by karyotype and every tool, the one real false call). The two near-tetraploid ones
+(SH-10-TC 4.75, TC-71 3.26 by karyotype) get a ploidy of about 3 with `--triploid`, closer than 2. The margins of the
+right picks range from 329 to 11,634; A-204's is 900, so no threshold separates it.
+
+Against all lines with `--triploid` reruns (the 37 near-triploid or warned lines and the 8 newly advised ones):
 
 | | Default run right | `--triploid` right |
 |---|---|---|
-| Consensus triploid (25 lines) | 5 | **24** |
-| Consensus tetraploid (3 lines) | 0 | 0 (reads them as about 3.1) |
-| Karyotype triploid (8 lines) | 2 | **8** |
-| Karyotype diploid or tetraploid (3 lines) | 1 | 0 |
-
-`--triploid` fixes almost every near-triploid line. The baseline test advised it for only 8 of those 24, because it
-judges the level that the run actually used as its baseline. In 16 near-triploid lines ClinCNV's default run had already
-moved its baseline down to a lower allele-balanced level. That level is a real 2-copy level, so 1/1 is the right
-reading of it, but the run's ploidy stays at 2.2-2.6 instead of about 3. For these lines a 2/1 reading of the median
-level, which is what `--triploid` uses, is the better model, and the test doesn't check it yet. A natural next step is to
-add "the median level as 2/1" as a fourth reading whenever the baseline was moved.
+| Consensus triploid (26 lines) | 6 | **25** |
+| Consensus diploid (1 line, A-204) | 1 | 0 |
+| Consensus tetraploid (6 lines) | 0 | 0 (reads them as about 3) |
+| Karyotype triploid (9 lines) | 2 | **9** |
+| Karyotype diploid or tetraploid (5 lines) | 2 | 0 |
 
 ## Whole genome doubling hint
 
@@ -364,7 +423,7 @@ the autosomes), the LOH fraction and the ploidy. ABSOLUTE found at least one gen
 
 Before the fix, a subclonal gain at a cell fraction of 0.17 (copy number 2.17) counted as 3 copies, so the hint fired for
 almost every tumor. Now it is rarely wrong, but it seldom fires, because a doubled tumor in tumor-only mode is usually
-read as diploid (see above).
+read as diploid.
 
 ## Raw computational requirements
 
@@ -380,12 +439,12 @@ Approximations; "1 thread" means sequential.
 | ClinCNV peak memory, 1 thread | 9-14 GB |
 
 With 2 or 4 threads ClinCNV ran out of the 15 GB of memory. Even with 1 thread, memory grows from sample to sample
-and some tumors need more than 14 GB at their peak, so the run restarted itself about 10 times. Each restart skips the samples
-already called.
+and some tumors need more than 14 GB at their peak, so the run restarted itself about 10 times. Each restart skips the
+samples already called.
 
 ## Files
 
 Coverage tables, BAF files, target lists, the array answer key and the per-tumor pages are in the project files under
 `tumor-only-benchmark/`. Scripts: `helper_scripts/real_data/ccle_tumor_only.py` (sample selection, target list, download
 and extraction, answer key), `score_tumor_only.py` (scoring), `tumor_only_report.py` (purity, ploidy, WGD, genome plots
-and the per-tumor pages, `fig4`).
+and the per-tumor pages, `fig4`), `tumor_only_summary_figs.py` (the summary figures).
