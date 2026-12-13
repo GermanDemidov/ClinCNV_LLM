@@ -10,24 +10,25 @@ person really carries.
 ## In short
 
 - **Genomes (WGS): ClinCNV finds 98% of rare deletions** that are visible in the sequencing coverage (87% if every long-read
-  call is taken as true), **and 91% of rare duplications** (81%). Deletions of two or more 1 kb windows are found 98-100% of the time.
+  call is taken as true), **and 89% of rare duplications** (78%). Deletions of two or more 1 kb windows are found 98-100% of the time.
 - **Exomes (WES): ClinCNV finds 74% of rare deletions** (59%) **and 61% of rare duplications** (46%). Deletions covering two
   or more exome targets are found 84-91% of the time.
 - The hardest case is a CNV that covers **a single exome target**: about 60% of those are found. A single target is a
   very small piece of DNA (often about 120-200 base pairs), so the signal is weak.
-- Each person gets **10-15 rare calls** (exome: about 10 deletions and 9 duplications; genome, chromosomes 1-4: about 15
-  deletions and 10 duplications). About **half of the rare genome calls are confirmed** by long reads, and many of the rest
+- Each person gets **10-20 rare calls** (exome: about 10 deletions and 9 duplications; genome, chromosomes 1-5: about 18
+  deletions and 13 duplications). About **half of the rare genome calls are confirmed** by long reads, and many of the rest
   fall in regions where long-read callsets themselves are known to be incomplete. Calls should be reviewed before reporting,
   as for any CNV caller.
-- A **minimum call score** trades sensitivity for precision. In genomes, a score of 40 still finds 91% of rare deletions
-  with 40% fewer calls.
+- A **minimum call score** trades sensitivity for precision. In genomes, a score of 40 still finds 92% of rare deletions
+  with a third fewer calls.
+- **chrX works as well as the other chromosomes**, in men and in women. ClinCNV recognised the sex of all 199 people.
 
 ## The data
 
 | Cohort | What it is | Samples | Answer key |
 |---|---|---|---|
 | **Exome** | 1000 Genomes exomes from one sequencing centre (Broad Institute, Agilent SureSelect capture, data from 2012-2013), median depth 78x (31-301x) | 332 | long reads for 327 of them |
-| **Genome** | 1000 Genomes 30x genomes (sequenced around 2019), chromosomes 1-4 only, coverage in 1,000 base pair windows | 199 | long reads for 182 of them |
+| **Genome** | 1000 Genomes 30x genomes (sequenced around 2019), chromosomes 1-5 and X (chrY used only to recognise sex), coverage in 1,000 base pair windows | 199 (103 women, 96 men) | long reads for 182 of them |
 
 Long-read answer keys: the Oxford Nanopore long-read study of the 1000 Genomes Project (1KG_ONT_VIENNA, about 1,000 people) and
 the HGSVC3 assemblies (65 people). How common a variant is in the population was taken from the ONT study.
@@ -45,7 +46,7 @@ Every result is given twice:
    genotypes or coordinates that don't match between genome builds. No CNV caller that reads coverage could find them.
 
 The true performance lies between the two numbers, probably closer to the second. For rare deletions in genomes, 12% of the
-long-read events showed no coverage change (6% in the HGSVC3 assemblies, which are of higher quality).
+long-read events showed no coverage change (5% in the HGSVC3 assemblies, which are of higher quality).
 
 ## Rare deletions
 
@@ -56,8 +57,8 @@ whole target or window, because a deletion inside a target can't be measured by 
 
 | Rare deletions found | Exome: all events | Exome: confirmed\* | Genome: all events | Genome: confirmed\* |
 |---|---|---|---|---|
-| ONT answer key | 301/507 (59%) | 300/403 (74%) | 1,749/2,014 (87%) | 1,737/1,778 (98%) |
-| HGSVC3 answer key | 21/37 (57%) | 21/35 (60%) | 584/695 (84%) | 579/654 (89%) |
+| ONT answer key | 301/507 (59%) | 300/403 (74%) | 2,124/2,444 (87%) | 2,105/2,152 (98%) |
+| HGSVC3 answer key | 21/37 (57%) | 21/35 (60%) | 726/845 (86%) | 720/799 (90%) |
 
 ## Rare duplications
 
@@ -66,7 +67,7 @@ whole target or window, because a deletion inside a target can't be measured by 
 | Rare duplications found (ONT answer key) | All events | Confirmed by coverage\* |
 |---|---|---|
 | Exome | 231/507 (46%) | 230/376 (61%) |
-| Genome | 255/314 (81%) | 229/252 (91%) |
+| Genome | 304/391 (78%) | 276/310 (89%) |
 
 Long-read studies record many duplications as insertions, so the duplication answer key is smaller and less certain than the
 deletion key. It combines duplications called directly (Sniffles2) with inserted sequence that copies the neighbouring DNA.
@@ -77,22 +78,22 @@ ClinCNV reports every CNV it sees, common or rare. Most calls are common CNVs th
 filter on population frequency removes them. The numbers that matter for review are the **rare calls**: CNVs that ClinCNV
 sees in only one person of the cohort.
 
-| Per person (median) | Exome | Genome, chr1-4 |
+| Per person (median) | Exome | Genome, chr1-5 |
 |---|---|---|
-| All deletion calls | 77 | 350 |
-| All duplication calls | 26 | 160 |
-| Rare deletion calls | 10.5 | 15 |
-| Rare duplication calls | 9 | 10 |
+| All deletion calls | 77 | 463 |
+| All duplication calls | 26 | 204 |
+| Rare deletion calls | 10.5 | 18 |
+| Rare duplication calls | 9 | 13 |
 
-Chromosomes 1-4 are about 29% of the genome, so a whole genome would give roughly three to four times the genome numbers.
+Chromosomes 1-5 are about a third of the genome, so a whole genome would give roughly three times the genome numbers.
 
 **How many calls are real** is measured in the people who have the most complete answer key (the HGSVC3 assemblies; 10 of the
 exomes and 33 of the genomes):
 
-| Deletion calls confirmed by long reads | Exome | Genome, chr1-4 |
+| Deletion calls confirmed by long reads | Exome | Genome, chr1-5 |
 |---|---|---|
-| All deletion calls | 29% (848 calls) | 35% (13,851 calls) |
-| Rare deletion calls | 19% (105 calls) | 50% (707 calls) |
+| All deletion calls | 29% (848 calls) | 33% (18,320 calls) |
+| Rare deletion calls | 19% (105 calls) | 52% (858 calls) |
 
 These are lower limits. The long-read answer keys are not complete: they miss part of the real CNVs, especially in
 repetitive and highly variable regions (for example KIR, GSTM1 and CFHR1/3). Many of ClinCNV's unconfirmed calls sit
@@ -108,18 +109,41 @@ fewer calls to review and a larger share of real ones, at the cost of missing so
 
 | Minimum score | Exome: rare deletions found | Exome: calls confirmed | Exome: rare deletion calls per person | Genome: rare deletions found | Genome: calls confirmed | Genome: rare deletion calls per person |
 |---|---|---|---|---|---|---|
-| all calls | 74% | 29% | 10.5 | 98% | 35% | 15 |
-| 30 | 65% | 34% | 6 | 95% | 38% | 12 |
-| 40 | 56% | 39% | 4 | 91% | 39% | 11 |
-| 60 | 43% | 49% | 3 | 80% | 44% | 8 |
-| 80 | 33% | 53% | 2 | 67% | 49% | 7 |
-| 100 | 23% | 55% | 2 | 56% | 53% | 6 |
-| 150 | 10% | 56% | 1 | 37% | 61% | 4 |
+| all calls | 74% | 29% | 10.5 | 98% | 33% | 18 |
+| 30 | 65% | 34% | 6 | 96% | 35% | 15 |
+| 40 | 56% | 39% | 4 | 92% | 36% | 13 |
+| 60 | 43% | 49% | 3 | 81% | 42% | 10 |
+| 80 | 33% | 53% | 2 | 67% | 46% | 8 |
+| 100 | 23% | 55% | 2 | 56% | 49% | 7 |
+| 150 | 10% | 56% | 1 | 37% | 56% | 5 |
 
 "Rare deletions found" uses the answer key confirmed by coverage\*. In genomes the score can be raised to about 40 with little
 loss of sensitivity. In exomes every step up costs sensitivity, so for diagnostics we recommend keeping all calls and
-filtering by frequency and gene content instead. Precision rises only to 55-60%, because most remaining unconfirmed calls
+filtering by frequency and gene content instead. Precision rises only to about 55%, because most remaining unconfirmed calls
 are common CNVs in regions where the answer key itself is incomplete.
+
+## chrX: men and women
+
+ClinCNV recognises each person's sex from chrX and chrY coverage. It did so correctly for all 199 people (checked
+independently from coverage); this needs chrY windows in the input even when chrY isn't analysed. The pseudoautosomal regions
+are given with `--par` (GRCh38: `chrX:10001-2781479;chrX:155701383-156030895`).
+
+The long-read answer key has very few rare chrX events (four rare deletions), so for chrX we compare **all** long-read events,
+common and rare, with the same measure on chromosomes 1-5:
+
+| Found by ClinCNV (confirmed by coverage\*), all frequencies | chr1-5 | chrX, men | chrX, women |
+|---|---|---|---|
+| Deletions | 54% (20,246/37,736) | 63% (278/442) | 49% (232/470) |
+| Duplications | 69% (753/1,096) | 84% (37/44) | 71% (40/56) |
+| Calls per person on chrX (deletions / duplications) | | 63 / 19 | 53 / 14 |
+
+chrX behaves like the other chromosomes. Men do a bit better, because a deletion in a man removes the only copy and the
+coverage drops to zero. Common CNVs are found less often than rare ones on every chromosome (54% against 98% for deletions):
+ClinCNV compares each person with the rest of the cohort, and a CNV carried by many people shifts that reference.
+
+Two women were left out of the chrX numbers because their cell lines have lost part of an X chromosome: HG00732 (chrX coverage
+at 79% of other women, a mixture of cells; ClinCNV reports about 1,000 small chrX deletions) and NA20530 (54%, one X almost
+entirely lost). Loss of an X during long culture is known for lymphoblastoid cell lines and would not occur in blood DNA.
 
 ## Where ClinCNV is weaker, and why
 
@@ -157,9 +181,10 @@ Machines used:
 | 200 exomes (estimate) | about 15 min | about 3 GB |
 | 199 genomes, chr1-3, 669,000 windows of 1 kb (measured) | 2.3 h | 10 GB |
 | 199 genomes, chr1-4, 859,000 windows (measured) | 3.3 h | 14 GB |
-| 200 genomes, whole genome, about 2.9 million windows (rough estimate) | 10-12 h | 45-60 GB |
+| 199 genomes, chr1-5 + X + Y, 1,216,000 windows (measured) | 5.2 h | 17.6 GB |
+| 200 genomes, whole genome, about 2.9 million windows (rough estimate) | 11-13 h | 35-45 GB |
 
-Memory grows a bit faster than the number of windows. A whole-genome cohort of 200 at 1 kb resolution therefore needs a
+Memory grows roughly in proportion to the number of windows. A whole-genome cohort of 200 at 1 kb resolution therefore needs a
 large-memory machine, or can be called in groups of chromosomes (as done here) on a 32 GB computer.
 
 ## \* How "confirmed by coverage" is decided
@@ -181,4 +206,4 @@ These cutoffs were fixed before scoring and not tuned to ClinCNV. Code: `flag_tr
 
 Coverage, answer keys and scoring: `helper_scripts/real_data/` (`kg_exome_coverage.py`, `kg_wgs_coverage.sh`,
 `build_truth.py`, `build_dup_truth.py`, `flag_truth_exome.py`, `flag_truth_wgs.py`, `score_germline.py`,
-`threshold_sweep.py`). Figures: `helper_scripts/real_data/germline_report_figures.py`.
+`threshold_sweep.py`, `score_chrx.py`). Figures: `helper_scripts/real_data/germline_report_figures.py`.
