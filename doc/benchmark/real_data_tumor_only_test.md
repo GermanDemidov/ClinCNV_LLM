@@ -22,9 +22,15 @@ blind spot as ClinCNV: neither knows for sure which copy level of a tumor is "2 
   noise: precision of losses drops from 81% to 69%.
 - **Purity is right**: ClinCNV finds a main clone at 0.88-1.0 in 96 of 100 cell lines (ABSOLUTE from the arrays: 0.90-1.0).
 - **The weak point is the copy level that counts as "2 copies" in tumors that are not near-diploid.** ClinCNV picks the
-  right level for 95% of near-diploid lines, 39% of near-triploid lines and no near-tetraploid line. Two new tools help
+  right level for 95% of near-diploid lines, 39% of near-triploid lines and no near-tetraploid line. Rerun with
+  `--triploid`, 24 of 25 near-triploid lines (by the consensus of other tools) get the right ploidy. Two new tools help
   here: the `##Triploid evidence` warning with the `--triploid` flag, and the `##Baseline likelihoods` line (see below and
   [Working with non-diploid tumors](../nondiploid_tumors/README.md)).
+- **When the baseline test says 2/1, the tumor is non-diploid.** All 7 lines with a karyotype where it said 2/1 have a modal number of 63-116
+  chromosomes. No karyotypically diploid line got a 2/1 reading. Following the advice, ClinCNV's ploidy class agrees with
+  the karyotype as often as ABSOLUTE's does (61%). The 11 lines where the test disagreed with ABSOLUTE turned out to be
+  lines where ABSOLUTE disagrees with every other tool (PICNIC, PureCN) and with the karyotypes. The array-based answer
+  key is itself a tumor-only estimate (see "The baseline test on real data").
 - **The WGD hint now rarely gives false alarms**: after the fix (PR #49), the Bielski criterion fires in 2 of 49 lines
   without doubling, but also only in 11 of 50 doubled lines. In tumor-only mode a doubled tumor usually looks diploid.
 
@@ -142,7 +148,7 @@ so some of them may be real, but the fibroblasts suggest most are noise from bat
 
 One page per tumor shows the array (log R ratio, BAF, allele-specific copy number from an ASCAT-like fit with ABSOLUTE's
 purity and ploidy) above the exome (coverage, BAF, ClinCNV's allele-specific copy number, on-target only), in the style of
-Fig. 4 of [this ASCAT benchmark preprint](https://www.biorxiv.org/content/10.1101/837971v1.full). All 98 pages, best
+Fig. 4 of the [ClinCNV preprint](https://www.biorxiv.org/content/10.1101/837971v1.full). All 98 pages, best
 agreement first, are in the project files (`tumor-only-benchmark/per_tumor_array_vs_clincnv.pdf`). Three examples:
 
 The best agreement (SNU-626). Note that ABSOLUTE calls this line near-triploid with one genome doubling, while ClinCNV
@@ -198,11 +204,153 @@ So the warning is rarely wrong for diploid lines, and in near-triploid lines it 
 the baseline itself. Rerun with `--triploid`, SF-295 went from ploidy 2.00 to 3.05 and SNU-213 from 2.00 to 3.00
 (ABSOLUTE: 3.13 and 3.01).
 
-The newer `##Baseline likelihoods` line compares the 1/1, 2/1 and 2/2 readings of the baseline after calling. On four test
-lines it chose 2/1 for SF-295, SNU-213 and RD-ES by a wide margin (more than 2,900 in -2 log-likelihood) and was undecided
-between 1/1 and 2/2 for the diploid SNG-M (2/2 ahead by 15, within the range that only the priors decide). Without a
-normal sample there are no somatic SNVs, and then 1/1 and 2/2 can't be told apart. How it works and its results on 26
-simulated tumors: [Working with non-diploid tumors](../nondiploid_tumors/README.md).
+The three near-diploid lines where the warning fired (MCAS, MOLM-16, NB-4) are not diploid by any other measure: see
+the next section.
+
+## The baseline test on real data, and what the "truth" is
+
+The `##Baseline likelihoods` line compares three readings of the run's baseline level (1/1, 2/1, 2/2) after calling.
+Each reading's segments get their best allele-specific state and the totals are compared, using coverage, BAF and ClinCNV's
+priors (how it works and its results on 26 simulated tumors: [Working with non-diploid tumors](../nondiploid_tumors/README.md)).
+All 126 samples were rerun with the final code (on-target only).
+
+Without a matched normal there are no somatic SNVs, and then a 2/2 genome looks exactly like a 1/1 genome (see the WGD
+section of the [somatic manual](../somatic_CNA_analysis.md#whole-genome-duplication)). The line therefore only advises a
+rerun for 2/1 (`--triploid`), never between 1/1 and 2/2. What matters on real data is how often a 2/1 reading is right.
+
+### Against ABSOLUTE: half right, and 11 "false" 2/1 calls
+
+For every line, the reading that matches ABSOLUTE is the one that brings ClinCNV's ploidy closest to ABSOLUTE's (x1 for
+1/1, x1.5 for 2/1, x2 for 2/2).
+
+| Reading that matches ABSOLUTE | Lines | Test says 1/1 | Test says 2/1 | Test says 2/2 |
+|---|---|---|---|---|
+| 1/1 | 70 | 40 | 7 | 23 |
+| 2/1 | 16 | 7 | **8** | 1 |
+| 2/2 | 13 | 6 | 4 | 3 |
+
+So against ABSOLUTE the test finds 8 of 16 lines with a 2/1 baseline, and picks 2/1 in 11 other lines (7 near-diploid
+and 4 near-tetraploid by ABSOLUTE).
+
+**Why it picks 2/1 in those 11 lines.** It is not low clonality: in both groups only 5-7% of the called genome is clonal.
+In the exome, the false 2/1 lines look almost like the true ones. At the run's baseline level, 83% of the arms are
+allele-imbalanced (|BAF - 0.5| around 0.17, the 1/3-2/3 of a 2/1 state) against 98% in the true 2/1 lines. The remaining
+balanced arms sit at the same coverage.
+
+Malme-3M shows what the model does with such a genome (per-segment fits from the model's own input):
+
+- 9 large segments at the baseline coverage have a BAF of 0.65-0.68, 3 have 0.56-0.58, and 8 are copy-neutral LOH.
+- **Read as 1/1**, every imbalanced segment needs its own event: a 2/0 subclone at 35% of the cells. Each pays the event
+  prior (`--scoreS`, 100), so 9 x 100.
+- **Read as 2/1**, the imbalanced segments are the baseline and cost nothing; only the 3 balanced ones need an event
+  (a subclonal 2/2).
+- The LOH segments cost one event in both readings (2/0 or 3/0). The data fit both readings about equally well, so the
+  priors decide, and 2/1 wins by 1,555.
+
+**A stronger balanced-arm penalty was tried and dropped.** Penalising balanced states under a 2/1 reading changed
+nothing: the model then explains the balanced segments with nearly balanced states (3/2, or 2/2 at a slightly different
+coverage). The balanced segments only fit BAF 0.5 a little better than 0.6 (about 40 in -2 log-likelihood for a whole
+arm), because exome BAF is noisy. A per-arm penalty would have to be about 500 per balanced arm to remove the false
+calls. It would also cost true 2/1 calls (SF-295 has 2 balanced segments at its baseline level). And it would only help
+if ABSOLUTE were right about these lines, which it mostly is not.
+
+### Other answer keys: two more copy-number tools and karyotypes
+
+The CCLE arrays have no matched normal (cell lines rarely have one), so ABSOLUTE's ploidy is itself a tumor-only estimate.
+We collected every other ploidy measurement we could find for the same lines:
+
+| Answer key | What it is | Lines |
+|---|---|---|
+| ABSOLUTE | CCLE SNP6 arrays (the answer key above) | 99 |
+| PICNIC | Sanger's own SNP6 arrays of the same lines (Cell Model Passports) | 45 |
+| PureCN, Sanger WES | Sanger's exomes of the same lines (Cell Model Passports) | 44 |
+| PureCN, Broad WES | Broad exomes, probably the same data we used (Cell Model Passports) | 95 |
+| **Karyotype** | modal chromosome number from cytogenetics: DSMZ catalogue (33 lines) and the NCI-60 SKY archive at NCBI (3 lines); ploidy = modal number / 23 | 36 |
+
+The tools disagree a lot: ABSOLUTE and PICNIC put a line in the same ploidy class (below 2.5, 2.5-3.5, above 3.5) for only
+28 of 48 lines, and the correlation of the ploidies between any two tools is 0.4-0.75.
+
+**Against the karyotype** (36 lines: 16 diploid, 12 triploid, 8 tetraploid by modal number), ploidy class agreement:
+
+| Tool | Lines | Same class as karyotype | Diploid | Triploid | Tetraploid | Diploid line called non-diploid |
+|---|---|---|---|---|---|---|
+| ABSOLUTE | 36 | 61% | 15/16 | 6/12 | 1/8 | 1 |
+| PICNIC (Sanger SNP6) | 25 | 72% | 10/11 | 5/8 | 3/6 | 1 |
+| PureCN (Sanger WES) | 24 | 58% | 10/11 | 2/8 | 2/5 | 1 |
+| PureCN (Broad WES) | 33 | 73% | 14/15 | 7/10 | 3/8 | 1 |
+| ClinCNV, default | 36 | 50% | 16/16 | 2/12 | 0/8 | 0 |
+| **ClinCNV, following the 2/1 advice** | 36 | **61%** | **16/16** | 6/12 | 0/8 | **0** |
+
+- **Every one of the 7 lines where the test picked 2/1 is non-diploid by karyotype** (4 triploid, 3 tetraploid), including
+  the "false" MOLM-16 (85 chromosomes), NB-4 (78), SIG-M5 (78) and Malme-3M (82), which ABSOLUTE calls 1.6-2.0.
+- No karyotypically diploid line got a 2/1 reading.
+- Following the advice, ClinCNV agrees with the karyotype as often as ABSOLUTE does, and never calls a diploid line
+  non-diploid.
+- In the 8 karyotypically tetraploid lines the test never picks 1/1 (3 x 2/1, 5 x 2/2), but it also picks 2/2 in 6 of the 16
+  diploid lines, so 2/2 can't be used without somatic SNVs.
+
+**Against the consensus of the other tools** (79 lines where most of ABSOLUTE, PICNIC and the two PureCN runs agree), the
+picture is the same. ClinCNV following the 2/1 advice gets 38/38 diploid, 15/27 triploid and 0/14 tetraploid lines
+right; by default it gets 6/27 triploid lines right.
+
+The "false" 2/1 lines by the other tools:
+
+| Line | ABSOLUTE | PICNIC | PureCN Sanger | PureCN Broad | Karyotype (modal / 23) |
+|---|---|---|---|---|---|
+| Malme-3M | 1.95 | | | 3.40 | 3.6 (82, NCI-60 SKY) |
+| MCAS | 1.94 | | | 3.36 | |
+| MOLM-16 | 1.83 | 3.50 | 3.29 | 3.33 | 3.7 (85, DSMZ) |
+| NB-4 | 1.62 | 3.38 | 3.51 | 3.16 | 3.4 (78, DSMZ) |
+| JHOS-4 | 1.67 | 3.92 | 3.28 | 3.24 | |
+| KNS-60 | 1.20 | | | 3.97 | |
+| NCI-H1341 | 2.04 | 3.67 | 3.72 | 3.70 | |
+| SIG-M5 | 3.55 | 3.37 | 3.54 | 3.33 | 3.4 (78, DSMZ) |
+| SNU-1077 | 3.90 | | | 3.77 | |
+| GSU | 3.72 | | | 3.62 | |
+| COV318 | 3.96 | | | 3.91 | |
+
+In all 7 lines that ABSOLUTE calls diploid, every other tool and every karyotype says polyploid. In the 4 lines that
+ABSOLUTE calls tetraploid, a 2/1 reading is still the right direction: non-diploid, and closer than 1/1.
+
+### Pages with every tool
+
+For the 18 lines where the test and ABSOLUTE disagree about 2/1 (EW8 has no raw array data), one page per line shows:
+- the array, with its copy numbers read at ABSOLUTE's and at PICNIC's ploidy;
+- both PureCN profiles;
+- the exome;
+- ClinCNV by default and with `--triploid`.
+
+The title line lists every tool's ploidy and the karyotype. All pages are in the project files
+(`tumor-only-benchmark/disputed_ploidy_all_tools.pdf`). Two examples follow.
+
+MOLM-16: ABSOLUTE reads it as diploid (1/1) with LOH (1/0) of chromosomes 4 and 5. PICNIC, both PureCN runs and ClinCNV with
+`--triploid` read the same array and exome as mostly 2/1, with 2/0 on chromosomes 4 and 5, which fits the karyotype (85 chromosomes).
+
+![MOLM-16 with every tool](images/real_data_tumor_only_tools_MOLM-16.png)
+
+Malme-3M: near-tetraploid by karyotype (82 chromosomes). ABSOLUTE reads it as diploid, PureCN as 3.4.
+
+![Malme-3M with every tool](images/real_data_tumor_only_tools_Malme-3M.png)
+
+### Rerunning with `--triploid`
+
+Each of the 37 lines that are near-triploid by ABSOLUTE, or that got the triploid warning, was rerun alone with
+`--triploid`. The table compares ClinCNV's ploidy class with the consensus of the other tools (28 lines where that
+consensus exists: 25 triploid, 3 tetraploid) and with the karyotype (11 lines):
+
+| | Default run right | `--triploid` right |
+|---|---|---|
+| Consensus triploid (25 lines) | 5 | **24** |
+| Consensus tetraploid (3 lines) | 0 | 0 (reads them as about 3.1) |
+| Karyotype triploid (8 lines) | 2 | **8** |
+| Karyotype diploid or tetraploid (3 lines) | 1 | 0 |
+
+`--triploid` fixes almost every near-triploid line. The baseline test advised it for only 8 of those 24, because it
+judges the level that the run actually used as its baseline. In 16 near-triploid lines ClinCNV's default run had already
+moved its baseline down to a lower allele-balanced level. That level is a real 2-copy level, so 1/1 is the right
+reading of it, but the run's ploidy stays at 2.2-2.6 instead of about 3. For these lines a 2/1 reading of the median
+level, which is what `--triploid` uses, is the better model, and the test doesn't check it yet. A natural next step is to
+add "the median level as 2/1" as a fourth reading whenever the baseline was moved.
 
 ## Whole genome doubling hint
 

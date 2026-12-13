@@ -316,6 +316,8 @@ def cmd_fig4(a):
     os.makedirs(a.outdir, exist_ok=True)
     rows = []
     rng = np.random.default_rng(1)
+    alt = pd.read_csv(a.alt_ploidy, sep="\t").set_index("sample") if a.alt_ploidy else None
+    xseg = pd.read_csv(a.extra_segments, sep="\t") if a.extra_segments else None
     for k, sid in enumerate(a.ids.split(",")):
         if sid not in gsm or not os.path.exists(os.path.join(a.arrays, gsm[sid] + ".tsv.gz")):
             continue
@@ -327,6 +329,18 @@ def cmd_fig4(a):
         pr["is_snp"] = pr.id.str.startswith("SNP")
         seg = truth[(truth["sample"] == sid) & truth.chr.isin(AUTO)][["chr", "start", "end"]]
         aseg = array_allele_specific(seg, pr, tt.PLOIDY, min(1.0, tt.PURITY))
+        # optional: the same array segments read at a second tool's ploidy (e.g. Sanger), and a second ClinCNV run
+        alt_seg = None
+        if alt is not None and sid in alt.index and not np.isnan(alt.loc[sid, "ploidy"]):
+            alt_seg = array_allele_specific(seg, pr, float(alt.loc[sid, "ploidy"]), min(1.0, tt.PURITY))
+        extra = []
+        if xseg is not None:
+            for lab, xs in xseg[xseg["sample"] == sid].groupby("label", sort=False):
+                extra.append((lab, xs))
+        df2 = None
+        if a.calls2 and calls_file(a.calls2, sid) and os.path.exists(calls_file(a.calls2, sid)):
+            _, df2 = read_calls(calls_file(a.calls2, sid))
+            df2 = df2[df2["chr"].isin(AUTO)]
         # exome
         y = np.log2(cov[sid].values.astype(float) + 1) - np.log2(cov[sid].values[good].sum() / 1e7) - ref
         dfg = pd.DataFrame({"gc": gc[good], "y": y[good]}).groupby("gc").y.median()
@@ -346,8 +360,13 @@ def cmd_fig4(a):
         sub = rng.random(len(pr)) < min(1.0, 250000 / max(len(pr), 1))
         snp = pr.is_snp.values & (pr.baf.values > 0.03) & (pr.baf.values < 0.97)
 
-        fig, ax = plt.subplots(6, 1, figsize=(15, 11), sharex=True,
-                               gridspec_kw={"height_ratios": [1.2, 1, 0.9, 1.2, 1, 0.9], "hspace": 0.12})
+        panels = [("lrr", 1.2), ("baf", 1), ("acn", 0.9)] + ([("acn2", 0.9)] if alt_seg is not None else []) + \
+                 [(f"x{i}", 0.9) for i in range(len(extra))] + \
+                 [("cov", 1.2), ("ebaf", 1), ("ccn", 0.9)] + ([("ccn2", 0.9)] if df2 is not None else [])
+        fig, axs = plt.subplots(len(panels), 1, figsize=(15, 11 + 1.6 * (len(panels) - 6)), sharex=True,
+                                gridspec_kw={"height_ratios": [h for _, h in panels], "hspace": 0.12})
+        ax = dict(zip([n for n, _ in panels], axs))
+        ax.update({0: ax["lrr"], 1: ax["baf"], 2: ax["acn"], 3: ax["cov"], 4: ax["ebaf"], 5: ax["ccn"]})
         ax[0].scatter(apos[sub], np.clip(pr.lrr.values[sub], -2, 2), s=0.4, c="#9aa0a6", alpha=0.2, lw=0, rasterized=True)
         for r in aseg.itertuples():
             ax[0].plot([off[r.chr] + r.start, off[r.chr] + r.end], [np.clip(r.lrr, -2, 2)] * 2, color="#7d3c98", lw=1.8,
@@ -362,7 +381,14 @@ def cmd_fig4(a):
             ax[2].plot([st, en], [min(r.nMajor, 6) + 0.06] * 2, color="#c0392b", lw=2.4, solid_capstyle="butt")
             ax[2].plot([st, en], [min(r.nMinor, 6) - 0.06] * 2, color="#27ae60", lw=2.4, solid_capstyle="butt")
         ax[2].set_ylim(-0.4, 6.4)
-        ax[2].set_ylabel("array CN\nmajor / minor", fontsize=8)
+        ax[2].set_ylabel("array CN\nmajor / minor" + ("\nat ABSOLUTE\nploidy" if alt_seg is not None else ""), fontsize=8)
+        if alt_seg is not None:
+            for r in alt_seg.itertuples():
+                st, en = off[r.chr] + r.start, off[r.chr] + r.end
+                ax["acn2"].plot([st, en], [min(r.nMajor, 6) + 0.06] * 2, color="#c0392b", lw=2.4, solid_capstyle="butt")
+                ax["acn2"].plot([st, en], [min(r.nMinor, 6) - 0.06] * 2, color="#27ae60", lw=2.4, solid_capstyle="butt")
+            ax["acn2"].set_ylim(-0.4, 6.4)
+            ax["acn2"].set_ylabel(f"array CN\nat {a.alt_label}\nploidy {float(alt.loc[sid, 'ploidy']):.2f}", fontsize=8)
         ax[3].scatter(py, np.clip(y, -2, 2), s=0.6, c="#9aa0a6", alpha=0.25, lw=0, rasterized=True)
         for r in df.itertuples():
             lv = np.log2(max(r.CN_change, 0.05) / 2)
@@ -385,19 +411,46 @@ def cmd_fig4(a):
             ax[5].plot([st, en], [min(r._7, 6) - 0.06] * 2, color="#27ae60", lw=2.4, alpha=al, solid_capstyle="butt")
         ax[5].set_ylim(-0.4, 6.4)
         ax[5].set_ylabel("ClinCNV CN\nmajor / minor", fontsize=8)
-        for aa in ax:
+        for i, (lab, xs) in enumerate(extra):
+            for r in xs.itertuples():
+                st, en = off[r.chr] + r.start, off[r.chr] + r.end
+                tot = min(r.total, 6)
+                if np.isnan(r.minor):
+                    ax[f"x{i}"].plot([st, en], [tot] * 2, color="#555", lw=2.4, solid_capstyle="butt")
+                else:
+                    ax[f"x{i}"].plot([st, en], [min(r.total - r.minor, 6) + 0.06] * 2, color="#c0392b", lw=2.4, solid_capstyle="butt")
+                    ax[f"x{i}"].plot([st, en], [min(r.minor, 6) - 0.06] * 2, color="#27ae60", lw=2.4, solid_capstyle="butt")
+            ax[f"x{i}"].set_ylim(-0.4, 6.4)
+            ax[f"x{i}"].set_ylabel(lab, fontsize=8)
+        if df2 is not None:
+            hdr = open(calls_file(a.calls2, sid)).read()
+            d1, d2 = (1, 1) if a.calls2_default == "1/1" else (2, 1)
+            ax["ccn2"].plot([0, x], [d1 + 0.06] * 2, color="#c0392b", lw=1.2, alpha=0.5)
+            ax["ccn2"].plot([0, x], [d2 - 0.06] * 2, color="#27ae60", lw=1.2, alpha=0.5)
+            for r in df2.itertuples():
+                st, en = off[r.chr] + r.start, off[r.chr] + r.end
+                al = 0.3 + 0.7 * min(1.0, r.Purity)
+                ax["ccn2"].fill_between([st, en], -0.4, 6.4, color="white", lw=0)
+                ax["ccn2"].plot([st, en], [min(max(r._6, r._7), 6) + 0.06] * 2, color="#c0392b", lw=2.4, alpha=al, solid_capstyle="butt")
+                ax["ccn2"].plot([st, en], [min(min(r._6, r._7), 6) - 0.06] * 2, color="#27ae60", lw=2.4, alpha=al, solid_capstyle="butt")
+            ax["ccn2"].set_ylim(-0.4, 6.4)
+            ax["ccn2"].set_ylabel(f"ClinCNV CN\n{a.calls2_label}", fontsize=8)
+        last = axs[-1]
+        for aa in axs:
             for c in AUTO:
                 aa.axvline(off[c], color="#ddd", lw=0.5)
             aa.tick_params(labelsize=7)
-        ax[5].set_xticks([off[c] + fai[c] / 2 for c in AUTO])
-        ax[5].set_xticklabels([c[3:] for c in AUTO], fontsize=7)
-        ax[5].set_xlim(0, x)
+        last.set_xticks([off[c] + fai[c] / 2 for c in AUTO])
+        last.set_xticklabels([c[3:] for c in AUTO], fontsize=7)
+        last.set_xlim(0, x)
         r = ps.loc[sid]
         ax[0].set_title(f"{s.loc[sid, 'cell_line_name']} ({s.loc[sid, 'oncotree_lineage']})   "
                         f"ABSOLUTE: purity {tt.PURITY:.2f}, ploidy {tt.PLOIDY:.2f}, genome doublings {tt.GENOME_DOUBLINGS:.0f}   |   "
                         f"ClinCNV: main clone {tt.clincnv_purity:.2f}, clonal ploidy {tt.pl_main:.2f}   |   "
                         f"gains found {r.gain_raw_target_recall:.0%}, losses found {r.loss_raw_target_recall:.0%}, "
-                        f"gain calls confirmed {r.gain_target_precision:.0%}, loss calls confirmed {r.loss_target_precision:.0%}",
+                        f"gain calls confirmed {r.gain_target_precision:.0%}, loss calls confirmed {r.loss_target_precision:.0%}"
+                        + (f"\n{alt.loc[sid, 'note']}" if alt is not None and "note" in alt.columns and sid in alt.index
+                           and isinstance(alt.loc[sid, "note"], str) else ""),
                         fontsize=8.5, loc="left")
         fig.text(0.005, 0.73, "SNP6 array", rotation=90, fontsize=10, weight="bold", va="center")
         fig.text(0.005, 0.27, "exome, ClinCNV", rotation=90, fontsize=10, weight="bold", va="center")
@@ -446,6 +499,13 @@ def main():
               "--tumors", "--gsm", "--arrays", "--probes"):
         x.add_argument(o, required=True)
     x.add_argument("--dpi", type=int, default=90)
+    x.add_argument("--alt-ploidy", help="table with columns sample, ploidy: adds the array fit at that ploidy (e.g. Sanger)")
+    x.add_argument("--alt-label", default="Sanger")
+    x.add_argument("--extra-segments", help="table sample, label, chr, start, end, total, minor (minor may be empty): "
+                   "one extra copy-number panel per label (e.g. other tools' segments)")
+    x.add_argument("--calls2", help="second ClinCNV calls folder (e.g. --triploid runs), shown as an extra panel")
+    x.add_argument("--calls2-label", default="with --triploid")
+    x.add_argument("--calls2-default", default="2/1", help="default state of the second run outside calls")
     a = p.parse_args()
     {"tables": cmd_tables, "plots": cmd_plots, "pertumor": cmd_pertumor, "fig4": cmd_fig4}[a.cmd](a)
 
