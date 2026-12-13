@@ -229,6 +229,27 @@ A long-read event is tested only if coverage can measure it at all:
   noisier coverage.
 - A ClinCNV call counts as finding the event if it is a call of the same kind (loss or gain) in the same person that
   overlaps the event by at least one base pair; breakpoints don't have to match.
+- **Small exome events inside a target.** These are rare long-read events that overlap a target but don't cover any
+  whole target, for example a 300 bp deletion in a 1 kb exon. They are not part of the main exome numbers. Here we test
+  them, and compare normal target-level calling with tiling
+  ([segmentation_before_CNV_calling](https://github.com/GermanDemidov/segmentation_before_CNV_calling): targets split
+  into overlapping 120 bp tiles), on the same 200 exomes (all long-read events, no coverage check):
+
+  | Rare events inside a target | Targets (`--lengthG 0`) | Tiles (`--lengthG 1`) |
+  |---|---|---|
+  | ONT deletions covering at least one whole 120 bp tile | 15/88 (17%) | 39/88 (44%) |
+  | ONT deletions smaller than a tile's worth of the target | 6/236 (3%) | 11/236 (5%) |
+  | HGSVC3 deletions covering at least one whole tile | 3/8 | 6/8 |
+  | Duplications covering at least one whole tile | 4/81 (5%) | 16/81 (20%) |
+  | Duplications smaller than that | 0/171 | 1/171 |
+
+  So tiling does help exactly here: for an event that covers a whole tile but not a whole target, tiling finds two and a
+  half times as many deletions and four times as many duplications. Events that don't cover even one tile stay out of reach
+  for any coverage-based method. The price is more calls: per exome, 114 deletion and 69 duplication calls with tiles against
+  76 and 27 with targets; deletion calls confirmed by long reads drop from 31% to 24%, and for rare calls from 27% to 11%.
+  For whole-target events tiles add nothing (rare deletions found 69% against 72%, confirmed by coverage). With all 332
+  exomes, target-level calling finds 20% (29/148) of the intra-target deletions that cover a whole tile. Tiling is
+  therefore worth it where small intra-exon deletions matter most, if the extra calls can be reviewed.
 
 ## How to reproduce
 
