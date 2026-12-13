@@ -841,7 +841,7 @@ for (sam_no in 1:ncol(coverage.normalised)) {
   }, error=function(e) paste("##Baseline likelihoods: NA (error:", conditionMessage(e), ")"))
   print(baselineLine)
   wgdLine = tryCatch(wgdEvidenceLine(readSomaticSNVs(opt$bafFolder, sample_name), callsForWGD, clonesForWGD,
-                                     bedFileFiltered, opt$WGD, paste0(sample_name, "_somatic.tsv")),
+                                     bedFileFiltered, opt$WGD, paste0(sample_name, "_somatic.tsv"), opt$triploid),
                      error=function(e) paste("##WGD evidence: NA (error:", conditionMessage(e), ")"))
   print(wgdLine)
 

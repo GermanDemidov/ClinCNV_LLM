@@ -1001,7 +1001,7 @@ somaticCalling <- function(matrixOfLogFold) {
                                  clonality=as.numeric(found_CNVs_total[,"tumor_clonality"]), stringsAsFactors=F)
       }
       wgdLine = tryCatch(wgdEvidenceLine(readSomaticSNVs(opt$bafFolder, tumorNameForSNVs), callsForWGD, reportedClonalities[reportedClonalities > 0],
-                                         bedFileForCluster, opt$WGD, paste0(tumorNameForSNVs, "_somatic.tsv")),
+                                         bedFileForCluster, opt$WGD, paste0(tumorNameForSNVs, "_somatic.tsv"), opt$triploid),
                          error=function(e) paste("##WGD evidence: NA (error:", conditionMessage(e), ")"))
       print(wgdLine)
       # 2/1 baseline check and likelihoods of 1/1, 2/1 and 2/2 baselines (somatic SNVs add their VAF peaks)
