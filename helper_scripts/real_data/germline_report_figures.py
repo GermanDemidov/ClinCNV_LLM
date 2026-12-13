@@ -3,7 +3,7 @@
 
 Numbers are the rare (population frequency < 1%) ONT long-read events from the score tables
 (score_germline.py output; project files real-data-benchmark/): exome = 332 Broad exomes,
-target-level calling with --lengthG 0; WGS = 199 30x genomes, chr1-4, 1 kb bins, --lengthG 0.
+target-level calling with --lengthG 0; WGS = 199 30x genomes, chr1-5 (chrX reported separately), 1 kb bins, --lengthG 0.
 "raw" trusts the long-read truth fully, "corrected" leaves out truth events with no coverage change.
 usage: germline_report_figures.py OUTDIR [exome_sweep.tsv genome_sweep.tsv]  (threshold_sweep.py output)
 """
@@ -18,14 +18,14 @@ DATA = {
     "deletions": {
         "Exome": {"raw": [(126, 271), (89, 119), (55, 79), (31, 38), (301, 507)],
                   "corrected": [(126, 204), (89, 101), (54, 64), (31, 34), (300, 403)]},
-        "Genome": {"raw": [(494, 595), (339, 387), (533, 604), (383, 428), (1749, 2014)],
-                   "corrected": [(494, 521), (338, 345), (527, 533), (378, 379), (1737, 1778)]},
+        "Genome": {"raw": [(595, 713), (415, 470), (649, 734), (465, 527), (2124, 2444)],
+                   "corrected": [(592, 621), (414, 421), (643, 651), (456, 459), (2105, 2152)]},
     },
     "duplications": {
         "Exome": {"raw": [(23, 167), (20, 49), (56, 78), (132, 213), (231, 507)],
                   "corrected": [(22, 66), (20, 32), (56, 68), (132, 210), (230, 376)]},
-        "Genome": {"raw": [(35, 64), (22, 31), (46, 60), (152, 159), (255, 314)],
-                   "corrected": [(35, 50), (21, 26), (43, 45), (130, 131), (229, 252)]},
+        "Genome": {"raw": [(36, 74), (24, 38), (56, 78), (188, 201), (304, 391)],
+                   "corrected": [(36, 54), (23, 29), (53, 62), (164, 165), (276, 310)]},
     },
 }
 COL = {"Exome": ("#9dc8f7", "#257de0"), "Genome": ("#f9b99a", "#f47230")}
