@@ -234,6 +234,198 @@ def cmd_pertumor(a):
         plt.close(fig)
 
 
+def array_allele_specific(seg, probes, ploidy, purity=1.0, het_ref=None):
+    """ASCAT-like allele-specific copy number of array segments with purity and ploidy fixed (ABSOLUTE):
+    total CN n from the segment's median log R ratio, n = (psi_bar * 2^((LRR - c) / gamma) - 2 (1 - rho)) / rho,
+    with gamma and the centre c chosen so that the CNs are closest to whole numbers while their length-weighted
+    mean equals the ploidy; minor CN from the median |BAF - 0.5| of the segment's heterozygous-looking SNPs
+    (0.1 < BAF < 0.9), or 0 when such SNPs are rarer than 30% of het_ref (LOH)."""
+    seg = seg.copy()
+    psi_bar = 2 * (1 - purity) + purity * ploidy
+    meds, devs, hetf, nprobe = [], [], [], []
+    for r in seg.itertuples():
+        pr = probes[(probes.chr == r.chr) & (probes.pos38 >= r.start) & (probes.pos38 < r.end)]
+        meds.append(pr.lrr.median() if len(pr) else np.nan)
+        snp = pr[pr.is_snp]
+        het = snp[(snp.baf > 0.1) & (snp.baf < 0.9)]
+        hetf.append(len(het) / max(len(snp), 1))
+        devs.append(float(np.median(np.abs(het.baf - 0.5))) if len(het) >= 10 else np.nan)
+        nprobe.append(len(pr))
+    seg["lrr"], seg["dev"], seg["hetfrac"], seg["nprobe"] = meds, devs, hetf, nprobe
+    seg = seg[seg.nprobe >= 10].copy()
+    w = (seg.end - seg.start).values.astype(float)
+    m = seg.lrr.values
+    if het_ref is None:
+        het_ref = np.average(seg.hetfrac, weights=w)
+
+    def ncn(c, g):
+        return (psi_bar * 2 ** ((m - c) / g) - 2 * (1 - purity)) / purity
+
+    best = None
+    for g in np.arange(0.35, 1.05, 0.05):
+        lo, hi = m.min() - 3, m.max() + 3
+        for _ in range(60):  # mean CN decreases with c
+            c = (lo + hi) / 2
+            if np.average(ncn(c, g), weights=w) > ploidy:
+                lo = c
+            else:
+                hi = c
+        n = ncn(c, g)
+        err = np.average(np.abs(n - np.round(n)), weights=w)
+        if best is None or err < best[0]:
+            best = (err, g, c)
+    _, g, c = best
+    n = np.clip(ncn(c, g), 0, None)
+    nt = np.round(n)
+    loh = (seg.hetfrac.values < 0.3 * het_ref) | np.isnan(seg.dev.values)
+    minor = np.where(loh, 0, np.round(np.clip(0.5 - np.nan_to_num(seg.dev.values), 0, 0.5) * nt))
+    seg["cn_total"], seg["nMinor"] = nt, minor
+    seg["nMajor"] = nt - minor
+    seg.attrs["gamma"], seg.attrs["fit_error"] = g, best[0]
+    return seg
+
+
+def cmd_fig4(a):
+    """One page per tumor, after Fig 4 of the ClinCNV somatic preprint: the array (log R ratio, BAF,
+    allele-specific copy number) above the exome (coverage, BAF, ClinCNV allele-specific copy number)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fai = {l.split()[0]: int(l.split()[1]) for l in open(a.fai) if l.split()[0] in AUTO}
+    off, x = {}, 0
+    for c in AUTO:
+        off[c] = x
+        x += fai[c]
+    s = pd.read_csv(a.samples, sep="\t")
+    normals = list(s[s.role == "normal"].sample_id)
+    gsm = pd.read_csv(a.gsm, sep="\t").dropna(subset=["gsm"]).set_index("sample_id").gsm.to_dict()
+    s = s.set_index("sample_id")
+    truth = pd.read_csv(a.truth, sep="\t")
+    ps = pd.read_csv(a.per_sample, sep="\t").set_index("sample")
+    tum = pd.read_csv(a.tumors, sep="\t").set_index("sample")
+    pmap = pd.read_csv(a.probes, sep="\t")
+    gcb = pd.read_csv(a.bed, sep="\t", header=None, usecols=[0, 1, 3], names=["chr", "start", "gc"])
+    cov = pd.read_csv(a.cov, sep="\t")
+    keep = cov.chr.isin(AUTO).values
+    cov, gcb = cov[keep].reset_index(drop=True), gcb[keep].reset_index(drop=True)
+    pos = np.array([off[c] for c in cov.chr]) + (cov.start.values + cov.end.values) // 2
+    nm = cov[normals].values.astype(float)
+    good = np.median(nm, axis=1) >= 20
+    ref = np.median(np.log2(nm + 1) - np.log2(nm[good].sum(axis=0) / 1e7), axis=1)
+    gc = np.round(gcb.gc.values, 2)
+    os.makedirs(a.outdir, exist_ok=True)
+    rows = []
+    rng = np.random.default_rng(1)
+    for k, sid in enumerate(a.ids.split(",")):
+        if sid not in gsm or not os.path.exists(os.path.join(a.arrays, gsm[sid] + ".tsv.gz")):
+            continue
+        tt = tum.loc[sid]
+        pr = pd.read_csv(os.path.join(a.arrays, gsm[sid] + ".tsv.gz"), sep="\t")
+        pr = pr.merge(pmap, on="id")
+        pr["chr"] = pr.chr_y if "chr_y" in pr else pr.chr
+        pr = pr[pr.chr.isin(AUTO)]
+        pr["is_snp"] = pr.id.str.startswith("SNP")
+        seg = truth[(truth["sample"] == sid) & truth.chr.isin(AUTO)][["chr", "start", "end"]]
+        aseg = array_allele_specific(seg, pr, tt.PLOIDY, min(1.0, tt.PURITY))
+        # exome
+        y = np.log2(cov[sid].values.astype(float) + 1) - np.log2(cov[sid].values[good].sum() / 1e7) - ref
+        dfg = pd.DataFrame({"gc": gc[good], "y": y[good]}).groupby("gc").y.median()
+        y = (y - pd.Series(gc).map(dfg).fillna(0).values)[good]
+        py = pos[good]
+        _, df = read_calls(calls_file(a.calls, sid))
+        df = df[df["chr"].isin(AUTO)]
+        called = np.zeros(len(py), bool)
+        for r in df.itertuples():
+            called |= (py >= off[r.chr] + r.start) & (py < off[r.chr] + r.end)
+        y = y - np.median(y[~called]) if (~called).sum() > 1000 else y - np.median(y)
+        baf = pd.read_csv(os.path.join(a.baf, sid + ".tsv"), sep="\t", header=None, names=["chr", "s", "e", "id", "f", "d"])
+        baf = baf[baf.chr.isin(AUTO) & (baf.d >= 20)]
+        baf = baf[(baf.f > 0.03) & (baf.f < 0.97)]
+        bpos = np.array([off[c] for c in baf.chr]) + baf.s.values
+        apos = np.array([off[c] for c in pr.chr]) + pr.pos38.values
+        sub = rng.random(len(pr)) < min(1.0, 250000 / max(len(pr), 1))
+        snp = pr.is_snp.values & (pr.baf.values > 0.03) & (pr.baf.values < 0.97)
+
+        fig, ax = plt.subplots(6, 1, figsize=(15, 11), sharex=True,
+                               gridspec_kw={"height_ratios": [1.2, 1, 0.9, 1.2, 1, 0.9], "hspace": 0.12})
+        ax[0].scatter(apos[sub], np.clip(pr.lrr.values[sub], -2, 2), s=0.4, c="#9aa0a6", alpha=0.2, lw=0, rasterized=True)
+        for r in aseg.itertuples():
+            ax[0].plot([off[r.chr] + r.start, off[r.chr] + r.end], [np.clip(r.lrr, -2, 2)] * 2, color="#7d3c98", lw=1.8,
+                       solid_capstyle="butt")
+        ax[0].set_ylim(-2.1, 2.1)
+        ax[0].set_ylabel("array\nlog R ratio", fontsize=8)
+        ax[1].scatter(apos[snp], pr.baf.values[snp], s=0.4, c="#6c5b7b", alpha=0.15, lw=0, rasterized=True)
+        ax[1].set_ylim(0, 1)
+        ax[1].set_ylabel("array BAF", fontsize=8)
+        for r in aseg.itertuples():
+            st, en = off[r.chr] + r.start, off[r.chr] + r.end
+            ax[2].plot([st, en], [min(r.nMajor, 6) + 0.06] * 2, color="#c0392b", lw=2.4, solid_capstyle="butt")
+            ax[2].plot([st, en], [min(r.nMinor, 6) - 0.06] * 2, color="#27ae60", lw=2.4, solid_capstyle="butt")
+        ax[2].set_ylim(-0.4, 6.4)
+        ax[2].set_ylabel("array CN\nmajor / minor", fontsize=8)
+        ax[3].scatter(py, np.clip(y, -2, 2), s=0.6, c="#9aa0a6", alpha=0.25, lw=0, rasterized=True)
+        for r in df.itertuples():
+            lv = np.log2(max(r.CN_change, 0.05) / 2)
+            ax[3].plot([off[r.chr] + r.start, off[r.chr] + r.end], [max(lv, -2)] * 2, color="#7d3c98", lw=2.0,
+                       alpha=0.35 + 0.65 * min(1.0, r.Purity), solid_capstyle="butt")
+        ax[3].axhline(0, color="#999", lw=0.6)
+        ax[3].set_ylim(-2.1, 2.1)
+        ax[3].set_ylabel("exome coverage\nlog2 ratio", fontsize=8)
+        ax[4].scatter(bpos, baf.f.values, s=0.6, c="#6c5b7b", alpha=0.2, lw=0, rasterized=True)
+        ax[4].set_ylim(0, 1)
+        ax[4].set_ylabel("exome BAF", fontsize=8)
+        # ClinCNV: 1/1 outside calls
+        ax[5].plot([0, x], [1.06, 1.06], color="#c0392b", lw=1.2, alpha=0.5)
+        ax[5].plot([0, x], [0.94, 0.94], color="#27ae60", lw=1.2, alpha=0.5)
+        for r in df.itertuples():
+            st, en = off[r.chr] + r.start, off[r.chr] + r.end
+            al = 0.3 + 0.7 * min(1.0, r.Purity)
+            ax[5].fill_between([st, en], -0.4, 6.4, color="white", lw=0)
+            ax[5].plot([st, en], [min(r._6, 6) + 0.06] * 2, color="#c0392b", lw=2.4, alpha=al, solid_capstyle="butt")
+            ax[5].plot([st, en], [min(r._7, 6) - 0.06] * 2, color="#27ae60", lw=2.4, alpha=al, solid_capstyle="butt")
+        ax[5].set_ylim(-0.4, 6.4)
+        ax[5].set_ylabel("ClinCNV CN\nmajor / minor", fontsize=8)
+        for aa in ax:
+            for c in AUTO:
+                aa.axvline(off[c], color="#ddd", lw=0.5)
+            aa.tick_params(labelsize=7)
+        ax[5].set_xticks([off[c] + fai[c] / 2 for c in AUTO])
+        ax[5].set_xticklabels([c[3:] for c in AUTO], fontsize=7)
+        ax[5].set_xlim(0, x)
+        r = ps.loc[sid]
+        ax[0].set_title(f"{s.loc[sid, 'cell_line_name']} ({s.loc[sid, 'oncotree_lineage']})   "
+                        f"ABSOLUTE: purity {tt.PURITY:.2f}, ploidy {tt.PLOIDY:.2f}, genome doublings {tt.GENOME_DOUBLINGS:.0f}   |   "
+                        f"ClinCNV: main clone {tt.clincnv_purity:.2f}, clonal ploidy {tt.pl_main:.2f}   |   "
+                        f"gains found {r.gain_raw_target_recall:.0%}, losses found {r.loss_raw_target_recall:.0%}, "
+                        f"gain calls confirmed {r.gain_target_precision:.0%}, loss calls confirmed {r.loss_target_precision:.0%}",
+                        fontsize=8.5, loc="left")
+        fig.text(0.005, 0.73, "SNP6 array", rotation=90, fontsize=10, weight="bold", va="center")
+        fig.text(0.005, 0.27, "exome, ClinCNV", rotation=90, fontsize=10, weight="bold", va="center")
+        fig.savefig(os.path.join(a.outdir, f"{k + 1:03d}_{sid}.png"), dpi=a.dpi, bbox_inches="tight")
+        plt.close(fig)
+        # agreement of allele-specific states, per target, ClinCNV clonal calls vs array
+        tg = pd.DataFrame({"chr": cov.chr.values[good], "mid": ((cov.start + cov.end) // 2).values[good]})
+        st_arr = np.full((len(tg), 2), np.nan)
+        for rr in aseg.itertuples():
+            ii = np.where((tg.chr.values == rr.chr) & (tg.mid.values >= rr.start) & (tg.mid.values < rr.end))[0]
+            st_arr[ii] = (rr.nMajor, rr.nMinor)
+        st_cl = np.tile([1.0, 1.0], (len(tg), 1))
+        for rr in df[df.Purity >= 0.8 * df.Purity.max()].itertuples() if len(df) else []:
+            ii = np.where((tg.chr.values == rr.chr) & (tg.mid.values >= rr.start) & (tg.mid.values < rr.end))[0]
+            st_cl[ii] = (rr._6, rr._7)
+        ok = ~np.isnan(st_arr[:, 0])
+        tot_same = np.mean((st_arr[ok].sum(1) == st_cl[ok].sum(1)))
+        as_same = np.mean((st_arr[ok] == st_cl[ok]).all(1))
+        rel_same = np.mean(np.sign(st_arr[ok].sum(1) - np.median(st_arr[ok].sum(1))) ==
+                           np.sign(st_cl[ok].sum(1) - np.median(st_cl[ok].sum(1))))
+        loh_same = np.mean((st_arr[ok, 1] == 0) == (st_cl[ok, 1] == 0))
+        rows.append((sid, s.loc[sid, "cell_line_name"], tt.PLOIDY, aseg.attrs["gamma"], aseg.attrs["fit_error"],
+                     tot_same, as_same, loh_same, rel_same))
+    pd.DataFrame(rows, columns=["sample", "cell_line", "absolute_ploidy", "array_gamma", "array_fit_error",
+                                "same_total_cn", "same_major_minor", "same_loh", "same_relative_direction"]).to_csv(
+        os.path.join(a.outdir, "allele_specific_agreement.tsv"), sep="\t", index=False)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = p.add_subparsers(dest="cmd", required=True)
@@ -249,8 +441,13 @@ def main():
         x.add_argument(o, required=True)
     x.add_argument("--tumors", help="table with PLOIDY, pl_main, GENOME_DOUBLINGS")
     x.add_argument("--dpi", type=int, default=90)
+    x = sp.add_parser("fig4")
+    for o in ("--samples", "--calls", "--truth", "--per-sample", "--ids", "--outdir", "--fai", "--cov", "--bed", "--baf",
+              "--tumors", "--gsm", "--arrays", "--probes"):
+        x.add_argument(o, required=True)
+    x.add_argument("--dpi", type=int, default=90)
     a = p.parse_args()
-    {"tables": cmd_tables, "plots": cmd_plots, "pertumor": cmd_pertumor}[a.cmd](a)
+    {"tables": cmd_tables, "plots": cmd_plots, "pertumor": cmd_pertumor, "fig4": cmd_fig4}[a.cmd](a)
 
 
 if __name__ == "__main__":
