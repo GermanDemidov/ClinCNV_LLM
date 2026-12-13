@@ -103,6 +103,9 @@ def main():
     p.add_argument("--min-targets", type=int, default=10)
     p.add_argument("--flag-eps", type=float, default=0.05)
     p.add_argument("--min-loglik", type=float, default=0, help="ignore calls below this loglikelihood")
+    p.add_argument("--baseline", choices=["array", "clincnv"], default="clincnv",
+                   help="truth 0 = median array level (array) or the array level where ClinCNV calls 2 copies "
+                        "(clincnv: scores the calls independently of the baseline choice) [clincnv]")
     p.add_argument("--out", required=True)
     a = p.parse_args()
 
@@ -120,7 +123,7 @@ def main():
     lib = cn[good].sum(axis=0)
     norm_ref = np.median(np.log2((cn + 0.5) / lib * 1e8), axis=1)
 
-    per_sample, ev_rows = [], []
+    per_sample, ev_rows, call_rows = [], [], []
     tot = defaultdict(lambda: defaultdict(float))
     for r in tumors.itertuples():
         sid = r.sample_id
@@ -132,15 +135,19 @@ def main():
         has = ~np.isnan(tl) & good
         base = np.median(tl[has])
         tl = tl - base
-        tstate = np.where(tl <= -a.thr, -1, np.where(tl >= a.thr, 1, 0))
         calls = read_calls(cp)
         calls = calls[calls.loglikelihood >= a.min_loglik]
         calls["state"] = np.sign(calls.CN_change - 2).astype(int)
         cstate = assign(bed, calls, "state", default=0).astype(int)
+        offset = float(np.median(tl[has & (cstate == 0)])) if (has & (cstate == 0)).any() else 0.0
+        if a.baseline == "clincnv":
+            tl = tl - offset  # truth 0 = the copy level ClinCNV calls 2
+        tstate = np.where(tl <= -a.thr, -1, np.where(tl >= a.thr, 1, 0))
         # exome log ratio for the truth flag, centred like the truth
         x = cov[sid].values.astype(float)
         er = np.log2((x + 0.5) / x[good].sum() * 1e8) - norm_ref
-        er = er - np.median(er[has])
+        nz = has & (cstate == 0)
+        er = er - np.median(er[nz if (a.baseline == "clincnv" and nz.any()) else has])
         # truth CNA segments: runs over the targets that have truth
         idx = np.where(has)[0]
         flagged = np.zeros(len(bed), bool)
@@ -164,9 +171,11 @@ def main():
                 continue
             ok = np.mean(c.state * tl[ii] >= a.thr / 2) >= 0.5
             cev.append((c.state, ok, len(ii)))
+            call_rows.append((sid, c.chr, c.start, c.end, c.CN_change, float(c.Purity), c.loglikelihood, len(ii),
+                              int(ok), round(float(np.median(tl[ii])), 3)))
         neutral = has & (cstate == 0)
         row = {"sample": sid, "cell_line": r.cell_line_name, "lineage": r.oncotree_lineage,
-               "array_vs_clincnv_baseline": round(float(np.median(tl[neutral])), 3) if neutral.any() else np.nan,
+               "array_vs_clincnv_baseline": round(offset, 3),
                "n_calls": len(calls), "frac_called": round(float(np.mean(cstate[has] != 0)), 3),
                "frac_truth_cna": round(float(np.mean(tstate[has] != 0)), 3)}
         for d, name in ((-1, "loss"), (1, "gain")):
@@ -194,6 +203,8 @@ def main():
     pd.DataFrame(ev_rows, columns=["sample", "chr", "start", "end", "truth_state", "n_targets", "flagged_no_exome_change",
                                    "frac_called_same", "exome_log2", "array_log2"]).to_csv(
         a.out + "_truth_segments.tsv", sep="\t", index=False)
+    pd.DataFrame(call_rows, columns=["sample", "chr", "start", "end", "CN", "purity", "loglik", "n_targets_with_truth",
+                                     "correct", "array_log2"]).to_csv(a.out + "_calls.tsv", sep="\t", index=False)
     lines = ["direction\ttruth\ttarget_recall\tevent_recall\tevents\ttarget_precision\tevent_precision\tcalls"]
     for name in ("loss", "gain"):
         pr = tot[("raw", name)]
