@@ -149,8 +149,16 @@ wgdHalfCloneHint <- function(clones) {
                 ", which is also how a WGD tumor of purity ", round(P / (2 - P), 3), " looks without --WGD (coverage and BAF can not tell the two apart)"))
 }
 
-# fractions of autosomal targets with major CN >= 2 and with LOH, and the ploidy of the tumor (main clone)
+# fractions of autosomal targets with major CN >= 2 and with LOH, and the ploidy of the tumor (main clone).
+# Only clonal calls count (cell fraction >= wgdClonalShare of the highest cell fraction among the calls):
+# a subclonal gain at a cell fraction of 0.17 is not 3 copies in the tumor, and counting it as such made the
+# Bielski criterion fire in 63% of non-doubled cell lines in the CCLE tumor-only test (doc/benchmark).
+wgdClonalShare = 0.8
 wgdCallHeuristics <- function(calls, bed, wgdMode) {
+  if (!is.null(calls) && nrow(calls) > 0 && "clonality" %in% colnames(calls) && any(!is.na(calls$clonality))) {
+    mainClone = max(calls$clonality, na.rm=T)
+    calls = calls[which(calls$clonality >= wgdClonalShare * mainClone), , drop=F]
+  }
   autosomal = which(bed[,1] %in% paste0("chr", 1:22))
   baseline = ifelse(wgdMode, 2, 1)
   major = rep(baseline, length(autosomal))
