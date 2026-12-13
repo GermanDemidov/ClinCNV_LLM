@@ -917,6 +917,11 @@ determine_potential_states = function(sampleLogFold, local_cn_states, sampleLogF
 
 
 
+# Clusters of the coverage medians of allele-balanced arms: medians closer than baselineMergeRadius (log2 of the
+# squared coverage, i.e. log2 ratio) are merged, and a cluster needs more than baselineMinMass of the balanced
+# arms' targets (before: 0.018 and 0.1, which dropped a whole balanced chromosome whose two arms differ a little)
+baselineMergeRadius = 0.045
+baselineMinMass = 0.05
 find_baseline_level <- function(allowedChromsBafSample, matrixOfLogFoldSample, bedFileForCluster, matrixOfLogFoldOffSample=NULL, bedFileForClusterOff=NULL) {
   if (!is.null(opt$guideBaseline)) {
     splitted = strsplit(gsub(",","",opt$guideBaseline), ":")
@@ -1017,8 +1022,8 @@ find_baseline_level <- function(allowedChromsBafSample, matrixOfLogFoldSample, b
       for (i in 1:length(array_of_medians)) {
         currentLocation = array_of_medians[i]
         diffs = abs(array_of_medians - currentLocation)
-        array_of_medians_new[i] = sum(array_of_medians[which(diffs < 0.018)] * weightOfMediansNew[which(diffs < 0.018)]) / sum(weightOfMediansNew[which(diffs < 0.018)])
-        weightOfMediansNew[i] = sum(weightOfMedians[which(diffs < 0.018)])
+        array_of_medians_new[i] = sum(array_of_medians[which(diffs < baselineMergeRadius)] * weightOfMediansNew[which(diffs < baselineMergeRadius)]) / sum(weightOfMediansNew[which(diffs < baselineMergeRadius)])
+        weightOfMediansNew[i] = sum(weightOfMedians[which(diffs < baselineMergeRadius)])
       }
     if (sum(abs(array_of_medians - array_of_medians_new)) < 0.0001 | numOfIter > 20) {
       print(paste("Baseline found in", numOfIter, "steps"))
@@ -1030,9 +1035,9 @@ find_baseline_level <- function(allowedChromsBafSample, matrixOfLogFoldSample, b
   array_of_medians = round(array_of_medians, 3)
   weightOfMediansNew = weightOfMediansNew[which(!duplicated(array_of_medians))]
   array_of_medians = array_of_medians[which(!duplicated(array_of_medians))]
-  if (length(which(weightOfMediansNew > 0.1)) > 0) {
-    array_of_medians = array_of_medians[which(weightOfMediansNew > 0.1)]
-    weightOfMediansNew = weightOfMediansNew[which(weightOfMediansNew > 0.1)]
+  if (length(which(weightOfMediansNew > baselineMinMass)) > 0) {
+    array_of_medians = array_of_medians[which(weightOfMediansNew > baselineMinMass)]
+    weightOfMediansNew = weightOfMediansNew[which(weightOfMediansNew > baselineMinMass)]
   } else {
     array_of_medians = median(array_of_medians)
     weightOfMediansNew = 1

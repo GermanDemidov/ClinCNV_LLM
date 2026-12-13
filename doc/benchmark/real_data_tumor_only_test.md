@@ -66,9 +66,16 @@ gained in culture after the array was made) and many low-level subclonal gains, 
 
 Without a matched normal, no tool knows for sure which coverage level of a tumor is "2 copies". A near-triploid tumor
 whose most common state is 2/1 looks like a diploid tumor with many changes; a doubled tumor (2/2) looks exactly like a
-diploid one. ClinCNV keeps the median coverage level as 2 copies unless it finds allele-balanced arms below it. Its
-calls still point in the right direction relative to the rest of the genome, so the CNA results above are not affected,
-but the copy numbers are then too low by a third.
+diploid one.
+
+**What "moving the baseline down" means.** ClinCNV first takes the median coverage level of the chromosome arms as 2
+copies. Then it looks for arms whose BAF stays at 0.5 (allele-balanced arms). If such arms sit below the median level,
+the median was on gained arms, and the balanced level is the real 2 copies: ClinCNV then takes that lower level as 2
+copies, it "moves the baseline down". The header line `##Triploid evidence` says so ("baseline was moved to a lower
+BAF-balanced level"). In a near-triploid tumor this is the right fix when a few arms are still 1/1. When no balanced
+arm lies below the median, ClinCNV keeps the median level as 2 copies; in a near-triploid tumor 3 copies are then reported
+as 2. The calls still point in the right direction relative to the rest of the genome, so the CNA results above are
+not affected, but the copy numbers are too low by a third.
 
 ClinCNV writes two header lines to catch this. `##Triploid evidence` checks whether the arms at the median level have the
 1/3-2/3 allele frequencies of a 2/1 state. `##Baseline likelihoods` fits the whole genome under each reading of the
@@ -236,7 +243,7 @@ state at high purity), the `##Triploid evidence` header line says "a triploid (2
 with --triploid flag!". The rerun with `--triploid` then takes the median level as 2/1. In the 83 tumors that have this
 line:
 
-| ABSOLUTE ploidy | Lines | Warning fired | Baseline already moved down by ClinCNV |
+| ABSOLUTE ploidy | Lines | Warning fired | Baseline moved down to balanced arms (see "What moving the baseline down means") |
 |---|---|---|---|
 | near-diploid | 48 | 3 (6%) | 35 |
 | near-triploid | 24 | 7 (29%) | 16 |
