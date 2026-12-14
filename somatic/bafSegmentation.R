@@ -186,6 +186,7 @@ determineAllowedChroms <- function(healthySample, tumorSample, healthySampleName
   namesOfChromArms <- rep(0, 2 * length(left_borders))
   plotLabels <- rep(0, 2 * length(left_borders))
   binomialConfidences = rep(0, 2 * length(left_borders))
+  armOfSnp = rep(NA, nrow(tumorSample))
   counter = 1
   for (l in 1:length(left_borders)) {
     chrom = names(left_borders)[l]
@@ -203,6 +204,7 @@ determineAllowedChroms <- function(healthySample, tumorSample, healthySampleName
         plotLabels[counter] = paste(chrom, "right #", length(rowsFromChrom), "SNVs")
       }
       
+      armOfSnp[rowsFromChrom] = counter
       if (length(rowsFromChrom) > 15) {
         evaluationOfChorm = (length(which(pvalues[rowsFromChrom] < thresholdOfNonNormalVariant))) / (length(rowsFromChrom))
         binomialConfidences[counter] = 0.05 + qnorm(0.95) * sqrt(0.05 * 0.95 / length(rowsFromChrom))
@@ -218,18 +220,21 @@ determineAllowedChroms <- function(healthySample, tumorSample, healthySampleName
     }
   }
   
+  # pvalueShift (expected share of SNPs with p < 0.01 in balanced arms) is still used by the BAF checks of calls
   pvalueShift = min(0.05, max(mean(evaluated[evaluated <= 0.05]) + 0.01, 0.011))
-  indicesOfAllowedChroms = which(evaluated <= pvalueShift)
   if (is.nan(pvalueShift)) {
     pvalueShift = 0.05
   }
+  # balanced arms: tumor BAF at the normal's heterozygous SNPs, imbalance d per arm against the pair's own BAF
+  # noise (beta-binomial, bafArmBalance.R); before: at most about 5% of SNPs with p < 0.01
+  altTumor = round(as.numeric(tumorSample[,5]) * as.numeric(tumorSample[,6]))
+  fit = fitArmBalance(altTumor, as.numeric(tumorSample[,6]), armOfSnp, length(evaluated), heterozygousAlleleShift)
+  chosen = chooseBalancedArms(fit)
+  indicesOfAllowedChroms = chosen$allowed
+  indicesOfAllowedButNotBestChroms = chosen$nextBest
+  print(paste("Allele-balanced arms by BAF:", length(indicesOfAllowedChroms), "of", length(evaluated),
+              "(beta-binomial, sample overdispersion", fit$rho, "), plus", length(indicesOfAllowedButNotBestChroms), "next best"))
   colVec <- rep("red", length(evaluated))
-  # the next best arms fill up to the 6 best; all arms are used only if fewer than 3 arms qualify
-  # (before, all arms were used whenever 6 or more arms passed, since then no arm lies in between)
-  indicesOfAllowedButNotBestChroms = which(evaluated > pvalueShift & evaluated < sort(evaluated)[6])
-  if (length(union(indicesOfAllowedChroms, indicesOfAllowedButNotBestChroms)) < 3) {
-    indicesOfAllowedButNotBestChroms = 1:length(evaluated)
-  }
   colVec[indicesOfAllowedChroms] = "darkgreen"
   colVec[indicesOfAllowedButNotBestChroms] = "darkorange"
   names(evaluated) = namesOfChromArms

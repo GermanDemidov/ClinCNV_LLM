@@ -75,7 +75,8 @@ sys.source(paste0(opt$folderWithScript, "/somatic/helpersSomatic.R"), envir = so
 
 # Baseline of a tumor-only sample from its BAFs, as in tumor-normal mode (determineAllowedChroms +
 # find_baseline_level): arms whose heterozygous SNPs keep a BAF of 0.5 are allele-balanced, and the
-# lowest cluster of their coverage medians (--shiftToTry) is the diploid baseline. The BAF sites are
+# lowest cluster of their coverage medians (--shiftToTry) is the diploid baseline. Balance is judged
+# against the sample's own BAF noise (fitArmBalance in bafArmBalance.R). The BAF sites are
 # taken as germline SNPs (a panel of common SNPs, e.g. gnomAD AF > 1% for exomes, > 5% for genomes),
 # so a site with an alternative allele fraction between 0.05 and 0.95 is a heterozygous one.
 # Returns the arms (chr-start-end) or NULL if the BAF file is too small to tell.
@@ -89,15 +90,14 @@ tumorOnlyAllowedArms <- function(bafTable, leftBorders, rightBorders, endsOfChro
   heterozygousAlleleShift = median(freqs[heterozygous & freqs > 0.3 & freqs < 0.7])
   if (is.na(heterozygousAlleleShift)) heterozygousAlleleShift = 0.5
   alt = round(freqs * depths)
-  # two-sided binomial p-value of every heterozygous site against the heterozygous BAF
-  pLow = pbinom(alt, depths, heterozygousAlleleShift)
-  pHigh = pbinom(alt - 1, depths, heterozygousAlleleShift, lower.tail = F)
-  pvalues = pmin(1, 2 * pmin(pLow, pHigh))
   autosomal = !bafTable[,1] %in% c("chrX", "chrY", "X", "Y")
   heterozygousRate = sum(heterozygous & autosomal) / max(1, sum(autosomal))
 
-  evaluated = c()
+  # arms (autosomes only): heterozygous SNPs of each arm, and arms with too few heterozygous sites (clonal LOH
+  # at high purity moves them to (nearly) 0 or 1)
   namesOfChromArms = c()
+  armOfSnp = rep(NA, nrow(bafTable))
+  lohArms = c()
   for (l in 1:length(leftBorders)) {
     chrom = names(leftBorders)[l]
     if (chrom %in% c("chrX", "chrY")) next
@@ -109,32 +109,21 @@ tumorOnlyAllowedArms <- function(bafTable, leftBorders, rightBorders, endsOfChro
         rowsFromArm = which(bafTable[,1] == chrom & bafTable[,2] >= as.numeric(rightBorders[[l]]))
         nameOfArm = paste(chrom, rightBorders[[l]], endsOfChroms[[l]], sep="-")
       }
-      hetRows = rowsFromArm[heterozygous[rowsFromArm]]
-      if (length(hetRows) > 15) {
-        evaluationOfArm = length(which(pvalues[hetRows] < 0.01)) / length(hetRows)
-        # a clonal LOH at high purity moves heterozygous sites to (nearly) 0 or 1: too few heterozygous sites
-        if (binom.test(length(hetRows), length(rowsFromArm), heterozygousRate, alternative = "less")$p.value < 0.001) {
-          evaluationOfArm = 1.0
-        }
-      } else {
-        evaluationOfArm = 1.0
-      }
-      evaluated = c(evaluated, evaluationOfArm)
       namesOfChromArms = c(namesOfChromArms, nameOfArm)
+      hetRows = rowsFromArm[heterozygous[rowsFromArm]]
+      armOfSnp[hetRows] = length(namesOfChromArms)
+      if (length(hetRows) > 15 && binom.test(length(hetRows), length(rowsFromArm), heterozygousRate, alternative = "less")$p.value < 0.001) {
+        lohArms = c(lohArms, length(namesOfChromArms))
+      }
     }
   }
-  # the same choice of arms as in tumor-normal mode (determineAllowedChroms)
-  pvalueShift = min(0.05, max(mean(evaluated[evaluated <= 0.05]) + 0.01, 0.011))
-  if (is.nan(pvalueShift)) pvalueShift = 0.05
-  indicesOfAllowedChroms = which(evaluated <= pvalueShift)
-  indicesOfAllowedButNotBestChroms = which(evaluated > pvalueShift & evaluated < sort(evaluated)[6])
-  if (length(union(indicesOfAllowedChroms, indicesOfAllowedButNotBestChroms)) < 3) {
-    indicesOfAllowedButNotBestChroms = 1:length(evaluated)
-  }
-  print(paste("Allele-balanced arms by BAF:", length(indicesOfAllowedChroms), "of", length(evaluated),
-              "(fraction of heterozygous SNPs with shifted BAF <=", round(pvalueShift, 3), "), plus",
-              length(setdiff(indicesOfAllowedButNotBestChroms, indicesOfAllowedChroms)), "next best"))
-  namesOfChromArms[union(indicesOfAllowedChroms, indicesOfAllowedButNotBestChroms)]
+  # balanced = imbalance d consistent with 0 under the sample's own BAF noise (beta-binomial, bafArmBalance.R)
+  hetSnps = which(!is.na(armOfSnp))
+  fit = fitArmBalance(alt[hetSnps], depths[hetSnps], armOfSnp[hetSnps], length(namesOfChromArms), heterozygousAlleleShift)
+  chosen = chooseBalancedArms(fit, forceImbalanced = lohArms)
+  print(paste("Allele-balanced arms by BAF:", length(chosen$allowed), "of", length(namesOfChromArms),
+              "(beta-binomial, sample overdispersion", fit$rho, "), plus", length(chosen$nextBest), "next best"))
+  namesOfChromArms[union(chosen$allowed, chosen$nextBest)]
 }
 
 startCoordOfNonInterruptedSegment = 1

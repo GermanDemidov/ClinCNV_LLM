@@ -289,6 +289,7 @@ source(paste0(opt$folderWithScript, "/generalHelpers.R"))
 source(paste0(opt$folderWithScript, "/somatic/wgdEvidence.R"))
 source(paste0(opt$folderWithScript, "/somatic/triploidBaseline.R"))
 source(paste0(opt$folderWithScript, "/somatic/baselineModel.R"))
+source(paste0(opt$folderWithScript, "/somatic/bafArmBalance.R"))
 # header line written into somatic outputs when --denoise is used (NULL = no line)
 somaticDenoiseLine = NULL
 
