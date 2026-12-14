@@ -82,11 +82,33 @@ Here horizontal lines show different copy-numbers and each dot denotes one sampl
 
 
 
-## Mosaic CNVs calling
+## Mosaic CNVs, mosaic copy-neutral LOH and runs of homozygosity (`--mosaicism`)
 
-Add `--mosaicism` option to your command line. Mosaic CNVs can take values from 1.1 to 2.9 with the step of 0.05.
+`--mosaicism` adds a search for **large** events present in only a fraction of the cells: one-copy losses and gains (copy number between 1 and 3, e.g. 2.3 = a gain in 30% of the cells), and, with BAF files, copy-neutral LOH in a fraction of the cells and runs of homozygosity (ROH). It runs after the normal germline calling of every sample and only reports: the germline calls and `_cnvs.tsv` stay exactly as without the flag, apart from one more header line. Whole-copy changes and high copy numbers remain the job of the normal caller.
 
-Several times this mode was used for CNAs calling in tumor samples under the absence of matching normal. It can be done only if CNAs affect less than a half of your sample and still will be less accurate and much less informative than the paired calling. To do the same trick, you need to manually chage `germlineSolver.R` file - there is a line starting with  `cn_states_mosaicism <- seq(from=`. Modify it accordingly (from should be the minimal copy-number you want to detect, to is the maximum, step is the step of discrete grid). Same can be done for looking for aneuploidies in prenatal testing settings - we've never tested that. You also may change the value `fineForMosaicism = 0.05` to something smaller. This fine downweights all the mosaic CNVs and thus the caller prefers integer copy-numbers, but if you want something different - go ahead. 
+Output per sample (in its folder):
+
+- `<sample>_mosaic.tsv`: one line per event: region, number of regions, type (`loss`, `gain`, `CN-LOH`), copy number, cell fraction, `z_sample` and `z_cohort` (see below), and with BAFs the number of heterozygous SNVs, the cell fraction estimated from the BAF and the BAF score (log-likelihood ratio of allelic imbalance). `filter` is `PASS`, or `noisy_sample` if more than `--mosaicMaxChromosomes` (default 3) chromosomes carry events: deviations on many chromosomes usually mean a noisy sample, not mosaicism (2-3 chromosomes in blood are often clonal hematopoiesis, e.g. trisomy 12, 20q loss; in cell lines culture aneuploidies are common).
+- `<sample>_mosaic_cnvs.seg`: IGV track of the events, written only if there is at least one event and the sample is not noisy (and IGV tracks are on).
+- `<sample>_ROH.tsv`: runs of homozygosity (only with a BAF file that contains homozygous SNVs): region, length, number of SNVs and of heterozygous SNVs in it, score, and whether a germline deletion overlaps it (a hemizygous deletion also looks like ROH). The header gives the total ROH length, a quick consanguinity indicator.
+- `_cnvs.tsv` gets a header line `##mosaic events: ...`.
+
+How the events are found:
+
+1. Coverage is compared on the square-root scale (as in the normal caller), relative to the median of the sample's autosomes. Regions inside germline calls of a whole copy are masked (germline calls with a smaller change are usually pieces of a mosaic event and are kept), and so are the `--mosaicMaskVariable` (default 10%) most variable regions of the cohort. No extra file of polymorphic regions is needed.
+2. The remaining regions are merged into windows of `--mosaicMinRegions` / 10 regions, every chromosome is segmented (optimal partitioning, one penalty per segment), and the borders are refined to single regions.
+3. A segment spanning at least `--mosaicMinRegions` regions (default 250, on-target regions for exomes, bins for genomes) is reported if its mean is at least `--mosaicZ` (default 5) robust standard deviations away (a) from means of blocks of the same size elsewhere in this sample (`z_sample`: this captures the sample's own noise, including waves) and (b) from the same regions in the other samples of the cohort (`z_cohort`: region-specific noise), in the same direction, and corresponds to at most about one copy. chrX and chrY are compared with samples of the same sex (expected copy number 1 in males outside the PAR; use `--par`).
+4. With a BAF file, the cell fraction is also estimated from the allelic imbalance of the heterozygous SNVs, and the heterozygous SNVs are scanned for long stretches of allelic imbalance without a coverage change: mosaic copy-neutral LOH. ROH are stretches of homozygous SNVs, found as maximal scoring segments (homozygous SNV +, heterozygous SNV -) with at least `--rohMinSNVs` (default 50) SNVs.
+
+BAF files: put `<sample>.tsv` (see [BAF extraction](baf_extraction.md)) or the sample's germline VCF into `--bafFolder`. If the BAF file is missing, ClinCNV creates it from the VCF (`<sample>.vcf.gz` and similar names) with all genotypes, which ROH detection needs. Without BAFs only mosaic losses and gains are reported.
+
+Sensitivity on simulated exome-like data (40 samples, 58,000 regions, systematic noise; `helper_scripts/simulate_cohorts.py --mosaic-samples --roh-samples --germline-bafs`, compared with `helper_scripts/compare_mosaic.py`): events of 250+ regions in 20% or more of the cells and all simulated copy-neutral LOH in 20% or more were found; 10% events only partly; ROH of 50+ SNVs were found; no false events in the clean cohort nor in a cohort with batches and noisy, wavy and low-depth outliers. `helper_scripts/plot_mosaic_sample.py` draws a whole-sample view (copy number and BAF) with the events shaded.
+
+Run time: the extra step is small. A single exome sample (1000 Genomes, 200-sample cohort, 1 thread) took 254 s with `--mosaicism` and 260 s without (the mosaic step itself takes about 2 s). A single genome sample against 199 genomes (chr1-5, X, Y, 1 kb bins, 1 thread) took 24.1 min instead of 23.4 min (+3%) and peak memory rose from 17.3 to 17.8 GB.
+
+Options: `--mosaicMinRegions` [250], `--mosaicMaskVariable` [0.1], `--mosaicZ` [5], `--mosaicMaxChromosomes` [3], `--rohMinSNVs` [50].
+
+The former mosaic mode of ClinCNV 1.x (fractional copy-number states 1.1-2.9 in the germline caller itself) has been removed.
 
 ## Analysis of germline CNVs in Whole Exome Sequencing using Agilent SureSelect v6 and v7 panels and read depth 100-140
 

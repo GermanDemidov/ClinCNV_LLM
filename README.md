@@ -350,7 +350,8 @@ Defaults are in brackets. `Rscript clinCNV.R --help` prints the same list.
 | `--fdrGermline` | Iterations of the FDR estimate, 0 = off [0]. |
 | `--polymorphicCalling` | `YES` calls polymorphic CNVs, `NO` skips them [NO]; a path to a `.bed` file of polymorphic regions excludes those regions from calling. |
 | `--polymorphicGenotyping` | `YES` genotypes the polymorphic regions given with `--polymorphicCalling` [NO]. |
-| `--mosaicism` | Call mosaic CNVs (copy numbers 1.1-2.9). |
+| `--mosaicism` | Also report large mosaic losses and gains (one copy at most), and with BAF files in `--bafFolder` mosaic copy-neutral LOH and runs of homozygosity: `<sample>_mosaic.tsv`, `<sample>_mosaic_cnvs.seg`, `<sample>_ROH.tsv`. Germline calls do not change. See [germline manual](doc/germline_CNV_analysis.md#mosaic-cnvs-mosaic-copy-neutral-loh-and-runs-of-homozygosity---mosaicism). |
+| `--mosaicMinRegions`, `--mosaicMaskVariable`, `--mosaicZ`, `--mosaicMaxChromosomes`, `--rohMinSNVs` | `--mosaicism` settings: minimum event size in regions [250], fraction of most variable regions ignored [0.1], minimum deviation in robust SDs [5], samples with events on more chromosomes are flagged noisy [3], minimum SNVs of a ROH [50]. |
 | `--sex` | Override the sex of the sample given with `--normalSample`. |
 | `--par` | chrX pseudoautosomal regions, e.g. `chrX:60001-2699520;chrX:154931044-155260560` [NO]. |
 | `--panelGC` | `TRUE` or `FALSE` [TRUE]. `TRUE`: estimates of sparse GC values are shrunk towards a smooth GC curve and kept; a GC value is removed only if it has fewer than 3 regions or no GC value with at least 50 regions within 0.05. `FALSE`: the 1.x method, GC values with fewer than 25, 50 or 100 regions (bed files up to 10k, up to 100k, above 100k regions) are removed. A bare `--panelGC` means `TRUE`. See [GC normalisation](#gc-normalisation). |

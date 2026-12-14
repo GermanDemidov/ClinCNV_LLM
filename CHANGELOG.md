@@ -55,6 +55,13 @@ Developed by German Demidov together with Claude (an AI model by Anthropic), sta
 - `--superRecall` restarts from its given value for every sample instead of carrying a raised threshold over to later samples.
 - Clustering (`--minimumNumOfElemsInCluster`): samples that HDBSCAN leaves unclustered, or that fall into a cluster below the minimum size, are attached to the cluster whose median coverage profile normalises them best (lowest trimmed residual noise on the clustering features) instead of the cluster with the smallest median distance in the 2D UMAP plot. Fixed the cluster numbering of the attachment step: when HDBSCAN found no noise samples the last real cluster was reported as outliers, and when there were at least `--minimumNumOfElemsInCluster` noise samples they were not reported as outliers and the noise group could be kept as a cluster of its own. When no cluster reaches the minimum size, all samples form one cluster. Each attachment is printed to the log.
 
+### Mosaic events and runs of homozygosity (germline, `--mosaicism`)
+
+- `--mosaicism` was rewritten: a report-only search for large mosaic losses and gains (one copy at most, at least `--mosaicMinRegions` 250 regions), robust against noisy samples (event must stand out both within the sample and against the cohort; more than `--mosaicMaxChromosomes` 3 affected chromosomes flags the sample as noisy). Most variable regions of the cohort and whole-copy germline calls are masked. Germline calls are unchanged; without the flag all output is identical. The 1.x mosaic states (1.1-2.9 inside the germline caller) are removed.
+- With BAF files in `--bafFolder` (created from VCFs if missing, all genotypes): cell fraction from the BAF, mosaic copy-neutral LOH, and runs of homozygosity in `<sample>_ROH.tsv`.
+- New outputs `<sample>_mosaic.tsv`, `<sample>_mosaic_cnvs.seg` (IGV), `<sample>_ROH.tsv`, header line `##mosaic events` in `_cnvs.tsv`.
+- Simulator: `--mosaic-samples`, `--roh-samples`, `--germline-bafs`; `helper_scripts/compare_mosaic.py` scores the calls, `helper_scripts/plot_mosaic_sample.py` plots a whole sample with copy number and BAF.
+
 ### BAF extraction (`helper_scripts/baf_extractor.py`)
 
 - Reads VCFs of any common caller: allele counts from `AD`, VarScan2 `RD`/`AD`, FreeBayes `RO`/`AO`, Strelka2 somatic tier-1 base counts, bcftools `ADF`/`ADR`/`DP4`, Platypus `NR`/`NV`, or `AF`/`VAF`/`FREQ` x `DP`; user-defined fields with `--ref-count-field`/`--alt-count-field`/`--vaf-field`/`--depth-field`. 1.x needed `DP`, `GT` and `AO` or `AF`.
