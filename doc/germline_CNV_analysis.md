@@ -84,29 +84,82 @@ Here horizontal lines show different copy-numbers and each dot denotes one sampl
 
 ## Mosaic CNVs, mosaic copy-neutral LOH and runs of homozygosity (`--mosaicism`)
 
-`--mosaicism` adds a search for **large** events present in only a fraction of the cells: one-copy losses and gains (copy number between 1 and 3, e.g. 2.3 = a gain in 30% of the cells), and, with BAF files, copy-neutral LOH in a fraction of the cells and runs of homozygosity (ROH). It runs after the normal germline calling of every sample and only reports: the germline calls and `_cnvs.tsv` stay exactly as without the flag, apart from one more header line. Whole-copy changes and high copy numbers remain the job of the normal caller.
+`--mosaicism` adds a search for **large** events present in only a fraction of the cells: one-copy losses and gains (copy number between 1 and 3, e.g. 2.3 = a gain in 30% of the cells), and, with BAF files, copy-neutral LOH in a fraction of the cells and runs of homozygosity (ROH, e.g. from consanguinity). It runs after the normal germline calling of every sample and only reports: the germline calls and `_cnvs.tsv` stay exactly as without the flag, apart from one more header line. Whole-copy changes and high copy numbers remain the job of the normal caller. It adds about 2 seconds per exome and about a minute per genome. How well it works on simulated and real data: [benchmark report](benchmark/germline_mosaic_detection_simulated_and_1000_genomes.md).
 
-Output per sample (in its folder):
+### Step by step
 
-- `<sample>_mosaic.tsv`: one line per event: region, number of regions, type (`loss`, `gain`, `CN-LOH`), copy number, cell fraction, `z_sample` and `z_cohort` (see below), and with BAFs the number of heterozygous SNVs, the cell fraction estimated from the BAF, the BAF score (log-likelihood ratio of allelic imbalance) and `baf_z_cohort` (the imbalance compared with the same windows in the other samples that have BAF files). `filter` is `PASS`, or `noisy_sample` if more than `--mosaicMaxChromosomes` (default 3) chromosomes carry events: deviations on many chromosomes usually mean a noisy sample, not mosaicism (2-3 chromosomes in blood are often clonal hematopoiesis, e.g. trisomy 12, 20q loss; in cell lines culture aneuploidies are common).
+**1. Coverage and .bed file**, exactly as for normal germline calling (see [Preparing the input files](../README.md#preparing-the-input-files)): one `.cov` table with all samples of the cohort, sequenced with the same kit, and the GC-annotated `.bed` file. Use a cohort of at least 30 samples; mosaic events are judged against the other samples, so more samples give steadier results.
+
+**2. BAF files for every sample of the cohort.** Without BAFs only mosaic losses and gains are found. With BAFs ClinCNV also finds mosaic copy-neutral LOH and ROH, estimates the cell fraction from the allelic imbalance, and finds low-level events that the coverage alone misses (in 1000 Genomes exomes, a mosaic chrX loss in 15% of the cells was found only with BAFs). Give BAF files for **all** samples of the cohort, not only the samples you are interested in: real BAFs have artefacts at the same places in every sample (segmental duplications, HLA, and in cell lines the immunoglobulin loci), and ClinCNV removes them by comparing every sample with the others. This needs BAF files of at least 5 other samples; with fewer, false copy-neutral LOH calls at these places are likely.
+
+There are two ways:
+
+a) **From the VCFs (easiest, recommended for genomes).** Copy or link each sample's germline VCF into one folder, named after the sample as in the coverage table (`Sample1.vcf.gz`, `Sample1_germline.vcf.gz`, `Sample1.g.vcf.gz`, ...). ClinCNV converts them into BAF files itself when it starts (with all genotypes; needs `python3`), see [VCFs in the BAF folder](baf_extraction.md#vcfs-in-the-baf-folder).
+
+b) **From the BAMs at common SNPs (recommended for exomes and panels).** A VCF has only the sites where the caller saw a variant; counting the reads at a panel of common SNPs in the BAM also gives the homozygous reference sites, so ROH are found more reliably. Build the panel once (about 10 minutes, see [Building the panels](baf_extraction.md#building-the-panels)) and count every sample (a few minutes per exome; needs `pip install pysam`):
+
+```
+helper_scripts/build_snp_panels.sh panels      # panels/common_snps_af0.01_hg19.tsv.gz and ..._GRCh38.tsv.gz
+for s in $(cut -f1 samples.txt); do
+  python3 helper_scripts/baf_extractor.py germline --panel panels/common_snps_af0.01_hg19.tsv.gz \
+      --bed annotated.bed --bam bams/$s.bam --out bafs/$s.tsv --no-igv
+done
+```
+
+Use the panel of your genome build, and `--reference genome.fa` for CRAM files. The files must be named `<sample>.tsv` with the sample names of the coverage table.
+
+**3. Run ClinCNV** with `--mosaicism` and `--bafFolder`. Recommended command for **exomes** (GRCh37 coordinates of the pseudo-autosomal regions; for GRCh38 use `--par "chrX:10001-2781479;chrX:155701383-156030895" --hg38`):
+
+```
+Rscript clinCNV.R --normal normal.cov --bed annotated.bed --out outputFolder --folderWithScript $PWD \
+  --lengthG 0 --numberOfThreads 4 \
+  --mosaicism --bafFolder bafs --par "chrX:60001-2699520;chrX:154931044-155260560"
+```
+
+For **genomes** (1 kb bins, GRCh38):
+
+```
+Rscript clinCNV.R --normal normal.cov --bed bins_1kb.bed --out outputFolder --folderWithScript $PWD \
+  --numberOfThreads 4 --hg38 \
+  --mosaicism --bafFolder bafs --par "chrX:10001-2781479;chrX:155701383-156030895"
+```
+
+`--lengthG 0` is the normal germline setting that worked best on real exomes (single-target CNVs); it does not change the mosaic search. `--par` matters: without it the pseudo-autosomal regions of men look like gains. The mosaic settings themselves need no change; their defaults are the recommended values:
+
+| option | default | meaning |
+|---|---|---|
+| `--mosaicMinRegions` | 250 | minimum event size in regions (targets for exomes, bins for genomes; 250 kb with 1 kb bins, raise to 1000 for events of 1 Mb and more only) |
+| `--mosaicZ` | 5 | an event must be this many robust standard deviations away from the rest of the sample, from the other samples, and (copy-neutral LOH) from the BAFs of the other samples |
+| `--mosaicMaskVariable` | 0.1 | fraction of the most variable regions of the cohort that is ignored |
+| `--mosaicMaxChromosomes` | 3 | a sample with events on more chromosomes is flagged `noisy_sample` |
+| `--rohMinSNVs` | 50 | minimum number of SNVs of a ROH, and of heterozygous SNVs of a copy-neutral LOH |
+
+To call one sample against the cohort, add `--normalSample Sample1` (all samples are still used as reference, so the BAF files or VCFs of the others are still needed; VCFs of all samples are converted on the first run). Samples that already have an output folder are skipped unless you add `--reanalyseCohort`.
+
+**4. Look at the results.** Every sample folder gets `<sample>_mosaic.tsv`, and with BAFs `<sample>_ROH.tsv`; samples with a confident event also get the IGV track `<sample>_mosaic_cnvs.seg`. A whole-sample picture of copy number and BAF with the events shaded:
+
+```
+pip install matplotlib
+python3 helper_scripts/plot_mosaic_sample.py --folder outputFolder/normal/Sample1 --sample Sample1 \
+    --baf bafs/Sample1.tsv --out Sample1_mosaic.png
+```
+
+Always look at the picture before trusting an event: a real mosaic event shows as a step in the copy number over a whole chromosome or arm, and losses and gains also split the heterozygous BAFs into two bands around 0.5. Events of a few percent of the cells (copy number 1.9-2.1) are at the limit; check whether the BAF agrees (`baf_z_cohort` of 5 or more).
+
+### Output
+
+- `<sample>_mosaic.tsv`: one line per event: region, number of regions, type (`loss`, `gain`, `CN-LOH`), copy number, cell fraction, `z_sample` and `z_cohort` (see below), and with BAFs the number of heterozygous SNVs, the cell fraction estimated from the BAF, the BAF score (log-likelihood ratio of allelic imbalance) and `baf_z_cohort` (the imbalance compared with the same windows in the other samples that have BAF files; empty if fewer than 5 have). `filter` is `PASS`, or `noisy_sample` if more than `--mosaicMaxChromosomes` (default 3) chromosomes carry events: deviations on many chromosomes usually mean a noisy sample, not mosaicism (2-3 chromosomes in blood are often clonal hematopoiesis, e.g. trisomy 12, 20q loss; in cell lines culture aneuploidies are common).
 - `<sample>_mosaic_cnvs.seg`: IGV track of the events, written only if there is at least one event and the sample is not noisy (and IGV tracks are on).
-- `<sample>_ROH.tsv`: runs of homozygosity (only with a BAF file that contains homozygous SNVs): region, length, number of SNVs and of heterozygous SNVs in it, score, and whether a germline deletion overlaps it (a hemizygous deletion also looks like ROH). The header gives the total ROH length, a quick consanguinity indicator.
+- `<sample>_ROH.tsv`: runs of homozygosity (only with a BAF file that contains homozygous SNVs): region, length, number of SNVs and of heterozygous SNVs in it, score, and whether a germline deletion overlaps it (a hemizygous deletion also looks like ROH). The header gives the total ROH length, a quick consanguinity indicator: outbred people from 1000 Genomes have about 10-150 Mb in exomes (many short ROH in regions of low diversity), children of first cousins around 200 Mb, mostly in long segments of several Mb.
 - `_cnvs.tsv` gets a header line `##mosaic events: ...`.
 
-How the events are found:
+### How the events are found
 
 1. Coverage is compared on the square-root scale (as in the normal caller), relative to the median of the sample's autosomes. Regions inside germline calls of a whole copy are masked (germline calls with a smaller change are usually pieces of a mosaic event and are kept), and so are the `--mosaicMaskVariable` (default 10%) most variable regions of the cohort. No extra file of polymorphic regions is needed.
 2. The remaining regions are merged into windows of `--mosaicMinRegions` / 10 regions, every chromosome is segmented (optimal partitioning, one penalty per segment), and the borders are refined to single regions.
-3. A segment spanning at least `--mosaicMinRegions` regions (default 250, on-target regions for exomes, bins for genomes) is reported if its mean is at least `--mosaicZ` (default 5) robust standard deviations away (a) from means of blocks of the same size elsewhere in this sample (`z_sample`: this captures the sample's own noise, including waves) and (b) from the same regions in the other samples of the cohort (`z_cohort`: region-specific noise), in the same direction, and corresponds to at most about one copy. chrX and chrY are compared with samples of the same sex (expected copy number 1 in males outside the PAR; use `--par`).
-4. With a BAF file, the cell fraction is also estimated from the allelic imbalance of the heterozygous SNVs, and the heterozygous SNVs are scanned for long stretches of allelic imbalance without a coverage change: mosaic copy-neutral LOH (at least `--rohMinSNVs` heterozygous SNVs). Real BAFs are not as clean as simulated ones: some SNVs are biased towards the reference allele, and in segmental duplications, HLA or (in cell lines) immunoglobulin loci the BAFs of all samples look imbalanced. So the BAF files of the whole cohort are used as a reference: every SNV gets the centre and spread it has in the other samples, and a copy-neutral LOH candidate must also be at least `--mosaicZ` robust standard deviations more imbalanced than the same windows in the other samples (`baf_z_cohort`; this check needs BAF files of at least 5 other samples, so give BAF files or VCFs for the whole cohort). ROH are stretches of homozygous SNVs, found as maximal scoring segments (homozygous SNV +, heterozygous SNV -) with at least `--rohMinSNVs` (default 50) SNVs.
-
-BAF files: put `<sample>.tsv` (see [BAF extraction](baf_extraction.md)) or the sample's germline VCF into `--bafFolder`. If the BAF file is missing, ClinCNV creates it from the VCF (`<sample>.vcf.gz` and similar names) with all genotypes, which ROH detection needs. Without BAFs only mosaic losses and gains are reported.
-
-Sensitivity on simulated exome-like data (40 samples, 58,000 regions, systematic noise; `helper_scripts/simulate_cohorts.py --mosaic-samples --roh-samples --germline-bafs`, compared with `helper_scripts/compare_mosaic.py`): events of 250+ regions in 20% or more of the cells and all simulated copy-neutral LOH in 20% or more were found; 10% events only partly; ROH of 50+ SNVs were found; no false events in the clean cohort nor in a cohort with batches and noisy, wavy and low-depth outliers. `helper_scripts/plot_mosaic_sample.py` draws a whole-sample view (copy number and BAF) with the events shaded.
-
-Run time: the extra step is small. A single exome sample (1000 Genomes, 200-sample cohort, 1 thread) took 254 s with `--mosaicism` and 260 s without (the mosaic step itself takes about 2 s). A single genome sample against 199 genomes (chr1-5, X, Y, 1 kb bins, 1 thread) took 24.1 min instead of 23.4 min (+3%) and peak memory rose from 17.3 to 17.8 GB.
-
-Options: `--mosaicMinRegions` [250], `--mosaicMaskVariable` [0.1], `--mosaicZ` [5], `--mosaicMaxChromosomes` [3], `--rohMinSNVs` [50].
+3. A segment spanning at least `--mosaicMinRegions` regions is reported if its mean is at least `--mosaicZ` robust standard deviations away (a) from means of blocks of the same size elsewhere in this sample (`z_sample`: this captures the sample's own noise, including waves) and (b) from the same regions in the other samples of the cohort (`z_cohort`: region-specific noise), in the same direction, and corresponds to at most about one copy. chrX and chrY are compared with samples of the same sex (expected copy number 1 in males outside the PAR; use `--par`).
+4. With BAF files, the cell fraction is also estimated from the allelic imbalance of the heterozygous SNVs, and the heterozygous SNVs are scanned for long stretches of allelic imbalance: mosaic copy-neutral LOH (at least `--rohMinSNVs` heterozygous SNVs). The BAF files of the whole cohort are the reference: every SNV gets the centre and spread it has in the other samples (some SNVs are biased towards the reference allele, some are much noisier), and a candidate must be at least `--mosaicZ` robust standard deviations more imbalanced than the same windows in the other samples (`baf_z_cohort`). If the coverage of the stretch also changes (both z-scores at least 2.5 in the same direction), it is reported as a loss or gain instead: the BAF has found an event that is too small for the coverage alone.
+5. ROH are stretches of homozygous SNVs, found as maximal scoring segments (homozygous SNV +, heterozygous SNV -) with at least `--rohMinSNVs` SNVs; a ROH never spans more than 3 Mb without SNVs (centromeres).
 
 The former mosaic mode of ClinCNV 1.x (fractional copy-number states 1.1-2.9 in the germline caller itself) has been removed.
 

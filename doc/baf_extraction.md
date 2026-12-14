@@ -1,6 +1,6 @@
 # B-allele frequency (BAF) files
 
-ClinCNV uses B-allele frequencies in somatic mode (tumor-normal and tumor-only).
+ClinCNV uses B-allele frequencies in somatic mode (tumor-normal and tumor-only) and in germline mode with `--mosaicism` (mosaic events, mosaic copy-neutral LOH and runs of homozygosity, see [Germline mosaic detection](#germline-mosaic-detection---mosaicism)).
 
 **You don't have to make BAF files yourself.** Copy or link the VCF or gVCF of each sample into the folder you give as `--bafFolder`, named after the sample, and ClinCNV makes the BAF files when it starts:
 
@@ -28,13 +28,14 @@ Next to every BAF file the script writes an IGV track `<sample>_baf.igv` (BAF as
 
 ## VCFs in the BAF folder
 
-Drop the VCFs into the BAF folder and ClinCNV runs the script itself. In tumor-normal and tumor-only mode, every sample that has no `<sample>.tsv` in `--bafFolder` is looked up there as a VCF: `<sample><suffix>` plus `.vcf`, `.vcf.gz`, `.gvcf`, `.gvcf.gz`, `.g.vcf` or `.g.vcf.gz` (any case). The suffix may be empty or start with `.`, `_` or `-`, so `Tumor1.vcf.gz`, `Tumor1_germline.vcf.gz` and `Tumor1.hc.g.vcf.gz` all belong to `Tumor1`. A file that also fits a longer sample name of the cohort belongs to that sample (`Sample1_T.vcf` is the tumor `Sample1_T`, not `Sample1`); if several files fit, the shortest name wins and the choice is printed.
+Drop the VCFs into the BAF folder and ClinCNV runs the script itself. In tumor-normal and tumor-only mode, and in germline mode with `--mosaicism`, every sample that has no `<sample>.tsv` in `--bafFolder` is looked up there as a VCF: `<sample><suffix>` plus `.vcf`, `.vcf.gz`, `.gvcf`, `.gvcf.gz`, `.g.vcf` or `.g.vcf.gz` (any case). The suffix may be empty or start with `.`, `_` or `-`, so `Tumor1.vcf.gz`, `Tumor1_germline.vcf.gz` and `Tumor1.hc.g.vcf.gz` all belong to `Tumor1`. A file that also fits a longer sample name of the cohort belongs to that sample (`Sample1_T.vcf` is the tumor `Sample1_T`, not `Sample1`); if several files fit, the shortest name wins and the choice is printed.
 
 | what is there | what ClinCNV runs |
 |---|---|
 | tumor-normal pair, VCFs of both | `pair --normal-vcf ... --tumor-vcf ...` (sites heterozygous in the normal; the tumor VCF must report these sites, which a gVCF or joint genotyping does) |
 | only one VCF of a pair | `vcf` mode for that sample (heterozygous SNVs for the normal, `--all-genotypes` for the tumor) |
 | tumor-only sample | `vcf --all-genotypes` (tumor-only also uses homozygous sites) |
+| germline sample with `--mosaicism` | `vcf --all-genotypes` for every sample of the cohort, also with `--normalSample` (runs of homozygosity use homozygous sites; every sample is compared with the BAFs of the others) |
 | no `.tsv` and no VCF | nothing: the sample is analysed from coverage only |
 
 The new `<sample>.tsv` (and its IGV track) is written into the BAF folder with the default filters, so the next run reads it directly; a BAF file that is already there is never replaced. If the script fails (no `python3`, an unreadable VCF), the error is printed and the sample is analysed without BAFs. With multi-sample VCFs, or to change filters, use a BAM, or a panel for tumor-only, run the script yourself as described below. The jobs run in parallel with `--numberOfThreads`.
@@ -128,6 +129,21 @@ curl -s https://storage.googleapis.com/gatk-best-practices/somatic-b37/af-only-g
 `build-panel` keeps biallelic SNVs on chr1-22, X and Y (`--all-contigs` for the rest) with FILTER `PASS` (`--keep-filtered` to keep all) and population AF between `--min-af` and `--max-af`. SNVs at multi-allelic positions are dropped. With `--bed` (and `--padding`, default 100 bp) only SNVs in your target regions are kept; for panels and exomes do that, a genome-wide panel at AF >= 0.01 has about 11-12 million SNVs per build (af-only-gnomad has no chrY sites). A site with population AF p is heterozygous in about 2p(1-p) of people, so an AF 0.01 site is informative in 2% of samples: for genomes, `--min-af 0.05` or `0.1` gives a much smaller panel with almost the same number of heterozygous sites per sample. The output is a TSV (`chr pos ref alt af`); `tumor-only --panel` also accepts any sites VCF.
 
 Other sources work with the same command: gnomAD v4 sites VCFs (GRCh38 only, per chromosome, much larger), the 1000 Genomes Project (phase 3 for GRCh37, the 30x NYGC call set for GRCh38; INFO `AF`), or dbSNP VCFs with the `CAF` field (`--af-field CAF`). For a quick start, GATK's `small_exac_common_3` files (same bucket, `somatic-hg38/small_exac_common_3.hg38.vcf.gz` and `somatic-b37/small_exac_common_3.vcf`) are ready-made exome panels of ~60,000 SNVs with AF 0.05-0.5 and can be given to `--panel` directly.
+
+## Germline mosaic detection (`--mosaicism`)
+
+Germline `--mosaicism` uses BAFs of **every sample of the cohort**: each sample is compared with the others to remove BAF artefacts that all samples share. It needs all genotypes (runs of homozygosity are stretches of homozygous SNVs).
+
+From VCFs: put them into the BAF folder (see [VCFs in the BAF folder](#vcfs-in-the-baf-folder)); ClinCNV writes all genotypes the VCF has. This is the easiest way and the recommended one for genomes.
+
+From BAMs (recommended for exomes and panels): count the reads at a common-SNP panel ([Building the panels](#building-the-panels)) in each sample's BAM. Unlike a VCF this also gives the homozygous reference sites:
+
+```
+python3 baf_extractor.py germline --panel common_snps_af0.01_hg19.tsv.gz --bed targets.bed \
+    --bam Sample1.bam --out bafs/Sample1.tsv
+```
+
+`--vcf` instead of `--bam` writes the panel sites the VCF reports. A 1000 Genomes exome (GRCh37, 5-30 GB BAM) took a few minutes and gave about 170,000-210,000 SNVs. Step-by-step guide: [germline manual](germline_CNV_analysis.md#mosaic-cnvs-mosaic-copy-neutral-loh-and-runs-of-homozygosity---mosaicism).
 
 ## Somatic SNVs for the WGD score
 
