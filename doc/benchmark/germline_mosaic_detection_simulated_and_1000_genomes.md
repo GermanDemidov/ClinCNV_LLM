@@ -49,7 +49,7 @@ All calls (all `PASS`). The copy number and cell fraction come from the coverage
 | HG03521 | chr20:31.3-49.5 Mb loss (20q) | 1.87 | 13% / 20% | 5.3 / 5.6 | 3.9 / 4.6 | real; 20q loss is a typical culture/clonal event |
 | HG00732 | whole chrX loss | 1.85 | 15% / 21% | 13.9 / 3.0 | 8.2 / - | real: positive control, the genome shows the same loss in 35% of the cells; found by coverage and BAF together |
 | NA20769 | whole chrX loss | 1.77 | 23% / 26% | 16.7 / 4.7 | 6.8 / - | real; the woman with the lowest chrX coverage of the cohort; found by coverage and BAF together |
-| HG01167 | chr7:114-135 Mb loss | 1.82 | 18% / 18% | 8.8 / 6.5 | 2.8 / 0.8 | likely false: at 18% the BAF should show it |
+| HG01167 | chr7:114-135 Mb loss | 1.82 | 18% / 18% | 8.8 / 6.5 | 2.8 / 0.8 | uncertain: the BAF density looks split, but the BAF z-scores are low |
 
 ("-": not computed; for whole chromosomes there are too few blocks of that many SNVs elsewhere in the sample.) The two other samples with BAFs (HG00117, HG00123) have no calls. No sample was flagged as noisy. Two whole-chr12 gains in 9% and 6.5% of the cells (HG03455, HG00133), reported by an earlier version, are below the 10% minimum and are no longer reported (their plots are kept below).
 
@@ -74,6 +74,24 @@ Whole-sample view of HG02634 and the zoomed views of each call (black line: runn
 ![HG00133 chr12](images/mosaic_1000g_exome_HG00133_chr12.png)
 
 ![HG01167 chr7](images/mosaic_1000g_exome_HG01167_chr7.png)
+
+### BAF densities: the split of the heterozygous peak
+
+In a mosaic loss, gain or copy-neutral LOH the heterozygous BAFs no longer form one peak at 0.5 but two peaks at 0.5 ± delta. With 10-40% of the cells the two peaks are close together, so they are easiest to see in a density with a bandwidth chosen for small structure (Sheather-Jones, R `bw.SJ`). Coloured line: heterozygous SNVs (depth at least 20) inside the call; thick grey line: the rest of the same chromosome, or all other autosomes when the call covers the whole chromosome. Made with `helper_scripts/real_data/plot_mosaic_baf_density.R` (benchmarking helper, not part of ClinCNV).
+
+- HG02634 chr11 (gain, 40%) and HG00732 chrX (loss, 15%): clear two peaks.
+- HG03521 20q (loss, 13%) and NA20769 chrX (loss, 23%): a broadened, shouldered peak rather than two separate peaks, as expected at these fractions and SNV counts.
+- HG01167 chr7q (loss, 18%): the density also looks split, with only 130 SNVs. The BAF z-scores against the sample and the cohort (2.8 and 0.8) stay low, so this call remains uncertain rather than clearly false.
+
+![HG02634 chr11 BAF density](images/mosaic_1000g_exome_HG02634_chr11_baf_density.png)
+
+![HG00732 chrX BAF density](images/mosaic_1000g_exome_HG00732_chrX_baf_density.png)
+
+![HG03521 chr20 BAF density](images/mosaic_1000g_exome_HG03521_chr20_baf_density.png)
+
+![NA20769 chrX BAF density](images/mosaic_1000g_exome_NA20769_chrX_baf_density.png)
+
+![HG01167 chr7 BAF density](images/mosaic_1000g_exome_HG01167_chr7_baf_density.png)
 
 A sample without calls, for comparison:
 
