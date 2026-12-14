@@ -474,7 +474,7 @@ for (sam_no in samplesOfThisJob) {
     mosaicResult = detectMosaicEvents(coverage.normalised, bedFileFiltered, sdsOfProbes, sam_no, genderOfSamples,
                                       found_CNVs_total[,1:3,drop=F], bafsOfSample, opt$mosaicMinRegions,
                                       opt$mosaicMaskVariable, opt$mosaicZ, parRegionsForMosaic, mosaicScales,
-                                      bafSiteReference, opt$rohMinSNVs)
+                                      bafSiteReference, opt$rohMinSNVs, sdsOfGermlineSamples[sam_no])
     rohResult = NULL
     if (!is.null(bafsOfSample)) {
       germlineDeletions = found_CNVs_total[as.numeric(found_CNVs_total[,4]) < 2, 1:3, drop=F]

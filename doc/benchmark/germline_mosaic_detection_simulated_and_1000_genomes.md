@@ -2,10 +2,10 @@
 
 ## In short
 
-- **What it finds.** Large losses and gains of one copy that are present in only part of the cells (mosaicism, clonal hematopoiesis, cell-culture aneuploidies), mosaic copy-neutral LOH, and runs of homozygosity (ROH). Events must cover at least 250 regions (exome targets or genome bins).
-- **Simulated data.** All 22 simulated events present in 20% or more of the cells were found, plus 4 of 10 events at 10%. ROH were found when they had at least 50 SNVs (22 of 28). There were no false calls in 90 simulated samples, including noisy, wavy and low-depth samples and samples from two batches.
-- **Real exomes (200 samples of 1000 Genomes).** 7 samples have calls. Four are clear and confirmed by the BAF: a gain of chr11 in 40% of the cells, a 20q loss in 13%, and whole-chrX losses in 15% and 23% of the cells in HG00732 (a known mosaic chrX loss, the positive control) and NA20769. The two chrX losses need coverage and BAF together: neither signal is strong enough alone. Three low-level calls (6-18% of the cells) are not supported by the BAF and are likely false or at the limit of detection.
-- **Coverage and BAF are segmented together.** One segmentation uses both signals, and both are checked against the sample's own noise and against the other samples. Real BAFs have artefacts (the same loci in every sample, single loci with extreme SNVs); without these checks every sample with BAFs got 4-16 false copy-neutral LOH calls, with them none. Give BAF files or VCFs for all samples.
+- **What it finds.** Large losses and gains of one copy that are present in only part of the cells (mosaicism, clonal hematopoiesis, cell-culture aneuploidies), mosaic copy-neutral LOH, and runs of homozygosity (ROH). Events must cover at least 250 regions (exome targets or genome bins) and be present in at least 10% of the cells (smaller fractions are not reliable).
+- **Simulated data.** 21 of 22 simulated events present in 20% or more of the cells were found (the missed one has fewer heterozygous SNVs than `--rohMinSNVs`), plus 4 of 10 events at 10%. ROH were found when they had at least 50 SNVs (21 of 28). One false call in 90 simulated samples: a 15% loss in a low-depth outlier sample, which the BAF does not support.
+- **Real exomes (200 samples of 1000 Genomes).** 5 samples have calls. Four are clear and confirmed by the BAF: a gain of chr11 in 40% of the cells, a 20q loss in 13%, and whole-chrX losses in 15% and 23% of the cells in HG00732 (a known mosaic chrX loss, the positive control) and NA20769. The two chrX losses need coverage and BAF together: neither signal is strong enough alone. One call (a chr7q loss in 18% of the cells) is not supported by the BAF and is likely false. No false copy-neutral LOH.
+- **Coverage and BAF are segmented together, with ClinCNV's own segmentation** (the same algorithm as for germline CNVs, on a likelihood matrix with mosaic states). One segmentation uses both signals, and both are checked against the sample's own noise and against the other samples. Real BAFs have artefacts (the same loci in every sample, single loci with extreme SNVs); without these checks every sample with BAFs got 4-16 false copy-neutral LOH calls, with them none. Give BAF files or VCFs for all samples.
 - **Cost.** About 2-5 seconds per exome sample. For one genome against 199 others, 73 seconds (+3%) and 0.5 GB more peak memory (measured with the first version of the module, coverage only). The germline calls are the same with and without `--mosaicism`.
 - **How to run it:** [germline manual](../germline_CNV_analysis.md#mosaic-cnvs-mosaic-copy-neutral-loh-and-runs-of-homozygosity---mosaicism).
 
@@ -22,12 +22,13 @@ Both simulated cohorts together (calls compared with `helper_scripts/compare_mos
 
 | event | 10% of cells | 20% | 30% | 50% |
 |---|---|---|---|---|
-| mosaic loss | 3/6 | - | 3/3 | 5/5 |
-| mosaic gain | 0/2 | 3/3 | 2/2 | 2/2 |
-| mosaic copy-neutral LOH | 1/2 | 2/2 | 5/5 | - |
+| mosaic loss | 2/6 | - | 3/3 | 5/5 |
+| mosaic gain | 1/2 | 3/3 | 2/2 | 2/2 |
+| mosaic copy-neutral LOH | 1/2 | 2/2 | 4/5 | - |
 
-- Runs of homozygosity: 22/28 found. The 6 missed ones had fewer than 50 SNVs (`--rohMinSNVs`).
-- False calls: 0 in 90 samples. No sample was flagged as noisy, not even the noisy, wavy and low-depth outliers.
+- The missed 30% copy-neutral LOH (GL06 chr5, 418 targets) has 46 heterozygous SNVs outside the masked regions, fewer than `--rohMinSNVs` (50).
+- Runs of homozygosity: 21/28 found. The missed ones had fewer than 50 SNVs (`--rohMinSNVs`) or were split.
+- False calls: 1 in 90 samples (GLO03, a low-depth outlier: chr5 loss in 15% of the cells, coverage z -5.5 / -8.6, BAF not supporting it). No sample was flagged as noisy.
 - Without `--mosaicism`, all outputs of sim-mosaic-clean are identical to the version before the mosaic code was added.
 
 ## 1000 Genomes exomes
@@ -44,15 +45,13 @@ All calls (all `PASS`). The copy number and cell fraction come from the coverage
 
 | sample | event | copy number | cells (coverage / BAF) | coverage z (sample / cohort) | BAF z (sample / cohort) | verdict |
 |---|---|---|---|---|---|---|
-| HG02634 | whole chr11 gain | 2.40 | 40% / 41% | 47 / 35 | - / 16 | real |
-| HG03521 | chr20:31.3-49.5 Mb loss (20q) | 1.87 | 13% / 18% | 5.3 / 5.6 | 1.7 / 5.4 | real; 20q loss is a typical culture/clonal event |
-| HG00732 | whole chrX loss | 1.85 | 15% / 23% | 13.9 / 3.0 | 4.9 / - | real: positive control, the genome shows the same loss in 35% of the cells; found by coverage and BAF together |
-| NA20769 | whole chrX loss | 1.77 | 23% / 28% | 16.7 / 4.8 | 4.3 / - | real; the woman with the lowest chrX coverage of the cohort; found by coverage and BAF together |
-| HG03455 | whole chr12 gain | 2.09 | 9% / 15% | 9.1 / 7.1 | - / 0.5 | possible; trisomy 12 is a typical culture event, too few cells for the BAF |
-| HG00133 | whole chr12 gain | 2.06 | 6.5% / 10% | 5.2 / 5.2 | - / 0.1 | at the limit; likely false |
-| HG01167 | chr7:114-135 Mb loss | 1.82 | 18% / 20% | 8.8 / 6.5 | 2.2 / 0.7 | likely false: at 18% the BAF should show it |
+| HG02634 | whole chr11 gain | 2.40 | 40% / 41% | 47 / 35 | - / 14 | real |
+| HG03521 | chr20:31.3-49.5 Mb loss (20q) | 1.87 | 13% / 20% | 5.3 / 5.6 | 3.9 / 4.6 | real; 20q loss is a typical culture/clonal event |
+| HG00732 | whole chrX loss | 1.85 | 15% / 21% | 13.9 / 3.0 | 8.2 / - | real: positive control, the genome shows the same loss in 35% of the cells; found by coverage and BAF together |
+| NA20769 | whole chrX loss | 1.77 | 23% / 26% | 16.7 / 4.7 | 6.8 / - | real; the woman with the lowest chrX coverage of the cohort; found by coverage and BAF together |
+| HG01167 | chr7:114-135 Mb loss | 1.82 | 18% / 18% | 8.8 / 6.5 | 2.8 / 0.8 | likely false: at 18% the BAF should show it |
 
-("-": not computed; for whole chromosomes there are too few blocks of that many SNVs elsewhere in the sample.) The two other samples with BAFs (HG00117, HG00123) have no calls. No sample was flagged as noisy.
+("-": not computed; for whole chromosomes there are too few blocks of that many SNVs elsewhere in the sample.) The two other samples with BAFs (HG00117, HG00123) have no calls. No sample was flagged as noisy. Two whole-chr12 gains in 9% and 6.5% of the cells (HG03455, HG00133), reported by an earlier version, are below the 10% minimum and are no longer reported (their plots are kept below).
 
 The women of this cohort lose chrX in culture quite often, so the coverage of chrX varies much between the women and `z_cohort` is low (3.0 and 4.8) even for clear losses. Coverage alone (both z-scores at least 5) would miss both chrX losses; together with the BAF (both signals at least 2, combined (coverage + BAF) / sqrt(2) at least 5) they are found.
 
@@ -82,7 +81,7 @@ A sample without calls, for comparison:
 
 ### How the BAF is used, and why it has to be checked against the sample and the cohort
 
-Coverage and BAF are segmented together: for every window and every state (normal; loss, gain or copy-neutral LOH in 2-100% of the cells) the coverage and BAF log-likelihoods are added, and the Viterbi algorithm finds the most likely sequence of states. Every segment is then checked against the sample's own noise and against the cohort, for the coverage and for the BAF (details in the [germline manual](../germline_CNV_analysis.md#how-the-events-are-found)).
+Coverage and BAF are segmented together with ClinCNV's own segmentation (as for germline CNVs): for every region and every state (normal; loss, gain or copy-neutral LOH in 10-100% of the cells) the coverage and BAF log-likelihoods are added into one matrix, and the recursive segmentation finds the events. Every segment is then checked against the sample's own noise and against the cohort, for the coverage and for the BAF (details in the [germline manual](../germline_CNV_analysis.md#how-the-events-are-found)).
 
 The checks are what make the BAF usable on real data. The development went through these steps on the 9 exomes with BAFs:
 
@@ -92,7 +91,9 @@ The checks are what make the BAF usable on real data. The development went throu
 | separate BAF scan, BAF compared with the same windows of the other samples | 0 | HG00732 only (through the BAF alone) |
 | joint segmentation, BAF compared with the cohort | 6, at 7-32% of the cells | both |
 | joint segmentation, BAF also compared with the sample's own BAF noise | 2 (HG00117 chr7, HG00133 chrX), each from a single locus with many extreme SNVs | NA20769 only |
-| **final: as above, and the evidence of a single SNV capped** | **0** | **both** |
+| as above, and the evidence of a single SNV capped | 0 | both |
+| ClinCNV's own segmentation instead of the window-based one (tighter segments) | 5 (two at the mucin repeats chr7:100.7 Mb, chr14 IGH, two on Xq) | both |
+| **final: SNVs closer than 250 bp count once, SNVs in masked regions left out, events below 10% not reported** | **0** | **both** |
 
 The artefacts were at the same loci in every sample: chr1:12.8-17 Mb (PRAMEF segmental duplications), 1q21, HLA on chr6, the immunoglobulin loci on chr2, chr14 and chr22 (rearranged in lymphoblastoid cell lines), the KIR/LILR cluster on chr19 and 7q11.23. These are paralogous sequences and cell-line artefacts, not mosaicism.
 

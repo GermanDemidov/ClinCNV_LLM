@@ -43,56 +43,9 @@ parsePARForMosaic <- function(par) {
              end = as.numeric(sapply(parts, `[`, 3)), stringsAsFactors = F)
 }
 
-# moves every inner border (start of a segment, positions in x) by up to `range` values to the
-# position that separates the levels of its two neighbouring segments best
-refineBorders <- function(borders, x, range) {
-  if (length(borders) <= 2) return(borders)
-  for (j in 2:(length(borders) - 1)) {
-    left = borders[j - 1]:(borders[j] - 1); right = borders[j]:(borders[j + 1] - 1)
-    levelLeft = mean(x[left]); levelRight = mean(x[right])
-    lo = max(borders[j - 1] + 1, borders[j] - range); hi = min(borders[j + 1] - 1, borders[j] + range)
-    if (hi <= lo || levelLeft == levelRight) next
-    # gain of putting the border at k: sum over [lo, k) of the log-likelihood ratio left vs right
-    score = (x[lo:hi] - (levelLeft + levelRight) / 2) * sign(levelLeft - levelRight)
-    gains = c(0, cumsum(score))
-    borders[j] = lo - 1 + which.max(gains)
-  }
-  borders
-}
-
 spannedRegions <- function(bed, chrom, regions) {
   first = min(as.numeric(bed[regions,2])); last = max(as.numeric(bed[regions,3]))
   sum(bed[,1] == chrom & as.numeric(bed[,2]) >= first & as.numeric(bed[,3]) <= last)
-}
-
-# (not used since the joint coverage + BAF segmentation, kept as an alternative)
-# optimal partitioning of x into segments (Gaussian mean model with standard deviation sd),
-# penalty per segment, every segment at least minLength values; returns the segment starts
-optimalPartitioning <- function(x, sd, penalty, minLength) {
-  n = length(x)
-  if (n < 2 * minLength) return(1)
-  cs = c(0, cumsum(x))
-  cs2 = c(0, cumsum(x^2))
-  best = c(-penalty, rep(Inf, n))
-  lastStart = rep(1L, n)
-  for (t in minLength:n) {
-    s = 0:(t - minLength)
-    s = s[is.finite(best[s + 1])]
-    if (length(s) == 0) next
-    len = t - s
-    cost = (cs2[t + 1] - cs2[s + 1] - (cs[t + 1] - cs[s + 1])^2 / len) / sd^2
-    total = best[s + 1] + cost + penalty
-    k = which.min(total)
-    best[t + 1] = total[k]
-    lastStart[t] = s[k] + 1L
-  }
-  starts = c()
-  t = n
-  while (t > 0) {
-    starts = c(lastStart[t], starts)
-    t = lastStart[t] - 1
-  }
-  starts
 }
 
 # weighted means of consecutive groups of `size` values (the last group takes the remainder
@@ -146,7 +99,8 @@ readGermlineBaf <- function(bafFolder, sampleName) {
   bafs$chr = as.character(bafs$chr)
   if (!any(startsWith(bafs$chr, "chr"))) bafs$chr = paste0("chr", bafs$chr)
   bafs = bafs[is.finite(bafs$baf) & is.finite(bafs$depth) & bafs$depth >= 10,]
-  bafs[order(bafs$chr, bafs$start),]
+  # SNVs closer than bafMinDistance are not independent: one (the deepest) per cluster
+  thinBafSites(bafs[order(bafs$chr, bafs$start),], depthColumn = 6)
 }
 
 # heterozygous SNVs: BAF between 0.1 and 0.9 (a mosaic copy-neutral LOH in 70% of the cells
@@ -285,7 +239,7 @@ prepareHeterozygousSites <- function(bafs, siteReference = NULL, minOthers = 3, 
 # The evidence of a single SNV for an imbalance is capped at bafSiteLLRCap (log scale): a few SNVs
 # with extreme BAFs in one locus (paralogous sequences, mapping artefacts) must not make an event,
 # whereas a real event is supported by many SNVs.
-bafSiteLLRCap = 3
+bafSiteLLRCap = 10  # as bafLikelihoodCap in generalHelpers.R (all BAF likelihoods)
 bafImbalance <- function(baf, var, center) {
   if (length(baf) < 5) return(c(delta = NA, llr = NA))
   deltas = seq(0, 0.45, by = 0.005)
@@ -306,35 +260,10 @@ cellFractionFromBaf <- function(delta, type) {
   min(1, 2 * delta)
 }
 
-# maximal scoring segments of a score sequence with an X-drop: a segment is extended while its
-# running sum stays above 0 and above its maximum minus xDrop, and ends at its maximum.
-# Returns a matrix with columns start, end, score for segments scoring at least minScore.
-maximalScoringSegments <- function(scores, minScore, xDrop) {
-  out = matrix(nrow = 0, ncol = 3, dimnames = list(NULL, c("start", "end", "score")))
-  n = length(scores)
-  start = 1
-  while (start <= n) {
-    current = 0; best = 0; bestEnd = start - 1
-    i = start
-    while (i <= n) {
-      current = current + scores[i]
-      if (current > best) {
-        best = current; bestEnd = i
-      }
-      if (current <= 0 || current < best - xDrop) break
-      i = i + 1
-    }
-    if (bestEnd >= start && best >= minScore) out = rbind(out, c(start, bestEnd, best))
-    # continue after the segment (or after the point where the running sum dropped)
-    start = if (bestEnd >= start) bestEnd + 1 else i + 1
-  }
-  out
-}
-
-# runs of homozygosity: score +log((1-e)/(1-h)) for a homozygous SNV, log(e/h) for a
-# heterozygous one (h: fraction of heterozygous SNVs in the sample, e: genotyping error),
-# maximal scoring segments with an X-drop of xDrop
-detectROH <- function(bafs, gender, germlineDeletions, minSites, minScore = 30, xDrop = 20, maxGap = 3e6) {
+# runs of homozygosity: ClinCNV's segmentation of the SNVs into normal (a SNV is heterozygous
+# with probability h, the fraction of heterozygous SNVs in the sample) and ROH (heterozygous only
+# by genotyping error e); a ROH needs a log-likelihood ratio of at least minScore
+detectROH <- function(bafs, gender, germlineDeletions, minSites, minScore = 30, maxGap = 3e6) {
   if (is.null(bafs)) return(NULL)
   chroms = setdiff(unique(bafs$chr), c("chrY", if (gender == "M") "chrX"))
   bafs = bafs[bafs$chr %in% chroms,]
@@ -358,13 +287,18 @@ detectROH <- function(bafs, gender, germlineDeletions, minSites, minScore = 30, 
     block = cumsum(c(1, diff(bafs$start[selChrom]) > maxGap))
     for (sel in split(selChrom, block)) {
     if (length(sel) < minSites) next
-    scores = ifelse(isHom[sel], scoreHom, scoreHet)
-    segments = maximalScoringSegments(scores, minScore, xDrop)
-    for (r in seq_len(nrow(segments))) {
-      sites = sel[segments[r,1]:segments[r,2]]
+    # ClinCNV's segmentation (find_all_CNVs, as the germline caller) on a likelihood matrix with
+    # one row per SNV and two states: normal (heterozygous with probability h) and ROH
+    # (heterozygous only by genotyping error e); values -2 log-likelihood
+    m = cbind(ifelse(isHom[sel], -2 * log(1 - h), -2 * log(h)), ifelse(isHom[sel], -2 * log(1 - e), -2 * log(e)))
+    found = suppressWarnings(find_all_CNVs(minSites, 2 * minScore, 0, 1, m, 1))
+    if (is.null(found) || nrow(found) == 0) next
+    for (r in seq_len(nrow(found))) {
+      if (found[r,4] != 2) next
+      sites = sel[found[r,2]:found[r,3]]
       if (length(sites) < minSites) next
       result[[length(result) + 1]] = data.frame(chr = chrom, start = bafs$start[sites[1]], end = bafs$end[sites[length(sites)]],
-                                                n_snvs = length(sites), n_het = sum(!isHom[sites]), score = round(segments[r,3], 1),
+                                                n_snvs = length(sites), n_het = sum(!isHom[sites]), score = round(-found[r,1] / 2, 1),
                                                 stringsAsFactors = F)
     }
     }
@@ -384,10 +318,11 @@ detectROH <- function(bafs, gender, germlineDeletions, minSites, minScore = 30, 
 }
 
 # states of the joint segmentation: normal, and loss, gain and copy-neutral LOH in a fraction f
-# of the cells (f = 0.02 ... 0.2 in steps of 0.01, then to 1 in steps of 0.05). Expected BAF of the major allele: loss 1 / (2 - f), gain
+# of the cells (f = 0.1 ... 1 in steps of 0.05; smaller fractions are not reliable). Expected BAF of the major allele: loss 1 / (2 - f), gain
 # (1 + f) / (2 + f), copy-neutral LOH (1 + f) / 2, i.e. a shift delta from the balanced BAF of
 # f / (2 (2 - f)), f / (2 (2 + f)) and f / 2
-mosaicStates <- function(gender, fractions = c(seq(0.02, 0.2, by = 0.01), seq(0.25, 1, by = 0.05))) {
+mosaicMinFraction = 0.1
+mosaicStates <- function(gender, fractions = seq(mosaicMinFraction, 1, by = 0.05)) {
   data.frame(type = c("normal", rep(c("loss", "gain", "CN-LOH"), each = length(fractions))),
              fraction = c(0, rep(fractions, 3)),
              copyChange = c(0, -fractions, fractions, rep(0, length(fractions))),
@@ -414,64 +349,54 @@ bafWindowLLR <- function(hetChrom, windowOfSite, nWindows, states) {
   result
 }
 
-# joint segmentation of one chromosome: per window, the coverage log-likelihood ratio (Gaussian,
-# window noise windowSd, square-root scale) plus the BAF log-likelihood ratio of every state,
-# segmented by the Viterbi algorithm with a penalty for every change of state. Returns the runs
-# of non-normal states (merged when neighbouring runs are of the same type) as ranges of
-# positions in w$idx, region-level borders refined for losses and gains
-jointMosaicSegmentation <- function(w, bed, windowSd, windowExpected, hetChrom, states, penalty) {
-  n = length(w$means)
-  if (n < 2) return(NULL)
-  # coverage: mean square-root deviation of each state
-  baselineWindow = sqrt(windowExpected / 2)
-  copies = outer(windowExpected, states$copyChange, "+")
-  copies[copies < 0] = NA
-  mu = sqrt(copies / 2) - baselineWindow
-  llr = (w$means^2 - (w$means - mu)^2) / (2 * windowSd^2)
-  llr[is.na(llr)] = -Inf
-  # no BAF information: copy-neutral LOH states are not possible
+# likelihood matrix of one chromosome for ClinCNV's segmentation (find_all_CNVs): one row per
+# region, one column per state, values -2 log-likelihood as in the germline caller. Coverage:
+# normal distribution of the normalised coverage of the region around sqrt(copies / 2) with the
+# standard deviation of the region in the cohort (capped at 10 standard deviations, as the
+# germline caller's likelihood table). BAF: -2 times the imbalance log-likelihood ratio of every
+# heterozygous SNV, added to the row of its region (the region starting last at or before it).
+mosaicLikelihoodMatrix <- function(values, sds, expectedRegion, regionStarts, hetChrom, states) {
+  copies = outer(expectedRegion, states$copyChange, "+")
+  copies[copies < 0] = 0
+  mu = sqrt(copies / 2)
+  z = pmin(abs((values - mu) / sds), 10)
+  m = z^2
   if (is.null(hetChrom) || nrow(hetChrom) == 0) {
-    llr[, states$type == "CN-LOH"] = -Inf
+    m[, states$type == "CN-LOH"] = m[, 1] + 10^6
   } else {
-    # window of every SNV: the window of the last region starting at or before it
-    regionStarts = as.numeric(bed[w$idx, 2])
     pos = findInterval(hetChrom$start, regionStarts)
     pos[pos == 0] = 1
-    windowOfSite = w$groups[pos]
-    llr = llr + bafWindowLLR(hetChrom, windowOfSite, n, states)
+    m = m - 2 * bafWindowLLR(hetChrom, pos, length(values), states)
   }
-  # Viterbi
-  nStates = nrow(states)
-  # (a chromosome may start or end in any state without a penalty, as in a segmentation)
-  score = llr[1,]
-  back = matrix(0L, nrow = n, ncol = nStates)
-  for (t in 2:n) {
-    best = which.max(score)
-    stay = score
-    switch = score[best] - penalty
-    fromSwitch = switch > stay
-    back[t,] = ifelse(fromSwitch, best, seq_len(nStates))
-    score = pmax(stay, switch) + llr[t,]
-  }
-  path = integer(n)
-  path[n] = which.max(score)
-  for (t in n:2) path[t - 1] = back[t, path[t]]
-  type = states$type[path]
-  # runs of the same type (fractions may differ inside a run)
-  runs = rle(type)
-  ends = cumsum(runs$lengths); starts = ends - runs$lengths + 1
-  if (all(runs$values == "normal")) return(NULL)
-  # region-level positions (in w$idx) of the runs
-  regionFrom = match(starts, w$groups); regionTo = c(regionFrom[-1] - 1, length(w$idx))
-  # refine the borders next to losses and gains on the coverage of single regions
-  for (j in seq_along(runs$values)[-1]) {
-    if (!any(runs$values[c(j - 1, j)] %in% c("loss", "gain"))) next
-    borders = refineBorders(c(regionFrom[j - 1], regionFrom[j], regionTo[j] + 1), w$regionDeviation, 2 * max(1, round(length(w$idx) / n)))
-    regionFrom[j] = borders[2]; regionTo[j - 1] = borders[2] - 1
-  }
-  keep = runs$values != "normal"
-  data.frame(from = regionFrom[keep], to = regionTo[keep], type = runs$values[keep], stringsAsFactors = F)
+  m
 }
+
+# segmentation of one chromosome with ClinCNV's own segmentation (find_all_CNVs, as the germline
+# caller) on the mosaic likelihood matrix; segments of the same type are merged if they are
+# separated by less than minLength regions (the cell fraction may differ a little inside one event). Returns ranges of positions in w$idx.
+mosaicSegmentation <- function(w, values, sds, expectedRegion, regionStarts, hetChrom, states, threshold, minLength) {
+  n = length(w$idx)
+  if (n <= max(3, minLength)) return(NULL)
+  m = mosaicLikelihoodMatrix(values, sds, expectedRegion, regionStarts, hetChrom, states)
+  found = suppressWarnings(find_all_CNVs(minLength, threshold, 0, 1, m, 1))
+  if (is.null(found) || nrow(found) == 0) return(NULL)
+  found = found[order(found[,2]),, drop=F]
+  segments = data.frame(from = found[,2], to = found[,3], type = states$type[found[,4]], stringsAsFactors = F)
+  segments = segments[segments$type != "normal",, drop=F]
+  if (nrow(segments) == 0) return(NULL)
+  merged = segments[1,]
+  for (r in seq_len(nrow(segments))[-1]) {
+    last = nrow(merged)
+    # a gap shorter than the minimum length does not split an event (e.g. 2 regions in another state)
+    if (segments$type[r] == merged$type[last] && segments$from[r] <= merged$to[last] + minLength) {
+      merged$to[last] = max(merged$to[last], segments$to[r])
+    } else {
+      merged = rbind(merged, segments[r,])
+    }
+  }
+  merged
+}
+
 
 # per-SNV imbalance log-likelihood ratios (columns: delta = 0.01 ... 0.3) of the autosomal
 # heterozygous SNVs, split by chromosome
@@ -558,6 +483,8 @@ evaluateMosaicSegment <- function(chrom, regions, bed, deviation, weights, basel
   # one copy at most (a larger change is a germline CNV for the normal caller)
   if (type != "CN-LOH" && abs(copyChange) > 1.2) return(NULL)
   fraction = if (type == "CN-LOH") cellFractionFromBaf(imbalance["delta"], "cnloh") else min(1, abs(copyChange))
+  # events in fewer than 10% of the cells are not reported (not reliable)
+  if (!is.finite(fraction) || fraction < mosaicMinFraction) return(NULL)
   data.frame(chr = chrom, start = start, end = end, n_regions = spannedRegions(bed, chrom, regions), type = type,
              copy_number = round(expected[regions[1]] + copyChange, 2), cell_fraction = round(unname(fraction), 3),
              z_sample = round(zOwn, 1), z_cohort = round(zCohort, 1),
@@ -569,7 +496,7 @@ evaluateMosaicSegment <- function(chrom, regions, bed, deviation, weights, basel
 
 detectMosaicEvents <- function(coverageNormalised, bed, regionSds, sampleIndex, genders, germlineCalls, bafs,
                                minRegions = 250, maskVariable = 0.1, zThreshold = 5, parRegions = NULL, sampleScales = NULL,
-                               bafSiteReference = NULL, minSnvs = 50) {
+                               bafSiteReference = NULL, minSnvs = 50, sampleSd = NULL) {
   gender = genders[sampleIndex]
   windowSize = max(1, round(minRegions / 10))
   minWindows = max(2, floor(minRegions / windowSize))
@@ -604,6 +531,14 @@ detectMosaicEvents <- function(coverageNormalised, bed, regionSds, sampleIndex, 
     use[variable] = F
   }
   weights = 1 / pmax(regionSds, median(regionSds) / 10)^2
+  # standard deviation of every region in this sample, as in the germline caller: the relative
+  # variability of the region in the cohort times the noise of the sample (estimated here if not given)
+  if (is.null(sampleSd) || !is.finite(sampleSd) || sampleSd <= 0) {
+    ok = use & !bed[,1] %in% c("chrX", "chrY") & regionSds > 0
+    sampleSd = Qn(deviation[ok] / regionSds[ok])
+  }
+  localSds = regionSds * sampleSd
+  localSds[localSds <= 0] = median(localSds[localSds > 0])
   autosomal = !bed[,1] %in% c("chrX", "chrY")
 
   chroms = unique(bed[use,1])
@@ -632,21 +567,38 @@ detectMosaicEvents <- function(coverageNormalised, bed, regionSds, sampleIndex, 
     for (mc in maskedCalls) inMasked = inMasked | (het$chr == mc$chr & het$start >= mc$start & het$end <= mc$end)
     het = het[!inMasked,]
   }
+  # SNVs in masked regions (most variable regions of the cohort, e.g. immunoglobulin loci, HLA,
+  # segmental duplications) are left out as well: region of a SNV = the last region starting at
+  # or before it
+  if (!is.null(het) && nrow(het) > 0) {
+    regionOfSite = rep(NA_integer_, nrow(het))
+    for (chrom in unique(het$chr)) {
+      inBed = which(bed[,1] == chrom)
+      inSites = which(het$chr == chrom)
+      if (length(inBed) == 0) next
+      position = findInterval(het$start[inSites], as.numeric(bed[inBed, 2]))
+      regionOfSite[inSites[position > 0]] = inBed[position[position > 0]]
+    }
+    het = het[!is.na(regionOfSite) & use[pmax(1, regionOfSite)],]
+  }
   # BAF noise of this sample: imbalance log-likelihood ratios of every autosomal heterozygous SNV,
   # for the comparison of a segment with blocks of as many SNVs elsewhere in the sample (baf_z_sample)
   bafExcessByChrom = if (!is.null(het)) bafCalibrationData(het) else NULL
   states = mosaicStates(gender)
-  penalty = 1.5 * log(length(allWindowValues))
+  # threshold of the segmentation (-2 log-likelihood ratio, as --scoreG of the germline caller):
+  # permissive, the segments are tested afterwards against the sample and the cohort
+  segmentationThreshold = zThreshold^2
   sampleName = colnames(coverageNormalised)[sampleIndex]
 
   calls = list()
   for (chrom in names(windowsByChrom)) {
     w = windowsByChrom[[chrom]]
     if (length(w$means) < minWindows) next
-    # expected copy number of every window (male chrX: 1, its PAR: 2); BAFs only where 2 copies are expected everywhere
-    windowExpected = expected[w$idx][match(seq_along(w$means), w$groups)]
-    hetChrom = if (!is.null(het) && all(windowExpected == 2)) het[het$chr == chrom,] else NULL
-    segments = jointMosaicSegmentation(w, bed, windowSd, windowExpected, hetChrom, states, penalty)
+    # BAFs only where 2 copies are expected everywhere (not on the male chrX)
+    hetChrom = if (!is.null(het) && all(expected[w$idx] == 2)) het[het$chr == chrom,] else NULL
+    segments = mosaicSegmentation(w, coverageNormalised[w$idx, sampleIndex] / sampleScales[sampleIndex], localSds[w$idx],
+                                  expected[w$idx], as.numeric(bed[w$idx, 2]), hetChrom, states, segmentationThreshold,
+                                  max(3, floor(minRegions / 4)))
     if (is.null(segments)) next
     for (r in seq_len(nrow(segments))) {
       regions = w$idx[segments$from[r]:segments$to[r]]
@@ -676,72 +628,6 @@ mosaicSampleScales <- function(coverageNormalised, bed) {
 # of the same regions in the other samples
 copiesFromSqrt <- function(meanDeviation, othersDeviation, baseline) {
   2 * (baseline + meanDeviation)^2 - 2 * (baseline + median(othersDeviation))^2
-}
-
-# (not used since the joint coverage + BAF segmentation, kept as an alternative: separate BAF scan)
-
-# copy-neutral LOH in a fraction of the cells: segments of the heterozygous SNVs (statistic:
-# squared distance from the balanced BAF minus its expected variance, mean = delta^2) that are
-# long enough (at least minRegions regions of the coverage data), have a significant
-# imbalance and no significant coverage change
-detectMosaicCNLOH <- function(het, gender, bed, use, deviation, weights, coverageNormalised, baseline, sampleIndex, genders,
-                              autosomalWindows, minRegions, zThreshold, coverageCalls, sampleScales, minSnvs = 50,
-                              bafSiteReference = NULL) {
-  het = het[!het$chr %in% c("chrY", if (gender == "M") "chrX"),]
-  if (nrow(het) < 100) return(NULL)
-  # SNVs per window: as many as the regions of a coverage window carry on average
-  snvsPerRegion = nrow(het) / nrow(bed)
-  windowSnvs = max(5, round(minRegions / 10 * snvsPerRegion))
-  calls = list()
-  for (chrom in unique(het$chr)) {
-    idx = which(het$chr == chrom)
-    if (length(idx) < 3 * windowSnvs) next
-    groups = groupedMeans(rep(0, length(idx)), rep(1, length(idx)), windowSnvs)$groups
-    # per window: imbalance log-likelihood ratio minus a constant (negative on average without imbalance)
-    windowLLR = sapply(split(seq_along(idx), groups), function(j) bafImbalance(het$baf[idx[j]], het$var[idx[j]], het$center[idx[j]])["llr"])
-    windowLLR[is.na(windowLLR)] = 0
-    segments = maximalScoringSegments(windowLLR - 4, zThreshold^2, 3 * zThreshold^2)
-    for (r in seq_len(nrow(segments))) {
-      sites = idx[groups %in% (segments[r,1]:segments[r,2])]
-      start = het$start[sites[1]]; end = het$end[sites[length(sites)]]
-      regions = which(use & bed[,1] == chrom & as.numeric(bed[,2]) >= start & as.numeric(bed[,3]) <= end)
-      nSpanned = sum(bed[,1] == chrom & as.numeric(bed[,3]) >= start & as.numeric(bed[,2]) <= end)
-      if (nSpanned < minRegions || length(regions) < 10) next
-      if (!is.null(coverageCalls) && any(coverageCalls$chr == chrom & coverageCalls$end >= start & coverageCalls$start <= end)) next
-      imbalance = unname(bafImbalance(het$baf[sites], het$var[sites], het$center[sites]))
-      names(imbalance) = c("delta", "llr")
-      if (length(sites) < minSnvs || is.na(imbalance["llr"]) || imbalance["llr"] < zThreshold^2 || imbalance["delta"] < 0.02) next
-      # the same windows in the other samples with BAFs: an imbalance shared by the cohort is an artefact
-      bafZ = bafCohortZ(bafSiteReference, bed, chrom, start, end, colnames(coverageNormalised)[sampleIndex],
-                        colnames(coverageNormalised)[setdiff(if (chrom == "chrX") which(genders == gender) else seq_along(genders), sampleIndex)])
-      if (!is.na(bafZ) && bafZ < zThreshold) next
-      # no coverage change
-      meanDeviation = sum(deviation[regions] * weights[regions]) / sum(weights[regions])
-      # chrX: samples of the same sex
-      others = setdiff(if (chrom == "chrX") which(genders == gender) else seq_len(ncol(coverageNormalised)), sampleIndex)
-      if (length(others) < 5) next
-      othersDeviation = colSums((sweep(coverageNormalised[regions, others, drop=F], 2, sampleScales[others], "/") - baseline[regions]) * weights[regions]) / sum(weights[regions])
-      zCohort = (meanDeviation - median(othersDeviation)) / Qn(othersDeviation)
-      own = blockSd(autosomalWindows, max(1, round(length(regions) / max(1, round(minRegions / 10)))))
-      zOwn = (meanDeviation - own["location"]) / own["sd"]
-      copyChange = copiesFromSqrt(meanDeviation, othersDeviation, baseline[regions[1]])
-      # with a significant coverage change it is a loss or a gain (missed by the coverage segmentation)
-      type = "CN-LOH"
-      # (the BAF already shows an event, so a lower bar of 2.5 decides between loss/gain and CN-LOH)
-      if (is.finite(zOwn) && is.finite(zCohort) && abs(zOwn) >= 2.5 && abs(zCohort) >= 2.5 && sign(zOwn) == sign(zCohort)) {
-        type = ifelse(copyChange < 0, "loss", "gain")
-      }
-      fraction = if (type == "CN-LOH") cellFractionFromBaf(imbalance["delta"], "cnloh") else min(1, abs(copyChange))
-      calls[[length(calls) + 1]] = data.frame(chr = chrom, start = start, end = end, n_regions = nSpanned, type = type,
-                                              copy_number = round(2 + copyChange, 2),
-                                              cell_fraction = round(fraction, 3),
-                                              z_sample = round(unname(zOwn), 1), z_cohort = round(zCohort, 1),
-                                              baf_snvs = length(sites), baf_cell_fraction = round(cellFractionFromBaf(imbalance["delta"], type), 3),
-                                              baf_score = round(imbalance["llr"], 1), baf_z_cohort = round(bafZ, 1), stringsAsFactors = F)
-    }
-  }
-  if (length(calls) == 0) return(NULL)
-  do.call(rbind, calls)
 }
 
 writeMosaicAndROH <- function(folder, sampleName, mosaic, roh, maxChromosomes, bafsAvailable, clincnvVersion, igvTracks = TRUE) {
