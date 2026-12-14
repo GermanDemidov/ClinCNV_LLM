@@ -37,6 +37,22 @@ if (ncol(coverage.normalised) > 25) {
 print(paste("We start to estimate covariances between neighboring regions in germline data - may take some time", Sys.time()))
 setwd(opt$out)
 covarianceTree = NULL
+# --covarianceCorrection: correlations of pairs of neighbouring regions go into the likelihood
+# matrix as rows between the regions (instead of re-scoring found CNVs with covarianceTree)
+useCovarianceCorrection = opt$covarianceCorrection
+if (useCovarianceCorrection & frameworkOff == "offtargetGermline") {
+  print("WARNING: --covarianceCorrection is not available together with off-target regions, it is switched off.")
+  useCovarianceCorrection = F
+}
+if (useCovarianceCorrection & ncol(coverage.normalised) < 10) {
+  print("WARNING: --covarianceCorrection needs at least 10 samples in the cluster, it is switched off for this cluster.")
+  useCovarianceCorrection = F
+}
+pairCorrelations = NULL
+if (useCovarianceCorrection) {
+  pairCorrelations = estimatePairCorrelations(coverage.normalised, sdsOfGermlineSamples, sdsOfProbes, bedFileFiltered)
+  covar = F
+}
 if (covar == T) {
   covarianceTree = returnTreeForCorrelation(coverage.normalised, 
                                             sdsOfGermlineSamples, sdsOfProbes, 
@@ -58,6 +74,10 @@ if (!is.null(polymorphicRegions)) {
       positionsInPolymorphic = c(positionsInPolymorphic, chromInBed[whichInsideVariant])
     }
   }
+}
+if (useCovarianceCorrection & length(positionsInPolymorphic) > 0) {
+  # the rows of polymorphic regions are set to 0, so are the pairs that contain them
+  pairCorrelations[unique(pmax(1, c(positionsInPolymorphic, positionsInPolymorphic - 1)))] = NA
 }
 if (opt$mosaicism) {
   mosaicScales = mosaicSampleScales(coverage.normalised, bedFileFiltered)
@@ -207,7 +227,26 @@ for (sam_no in samplesOfThisJob) {
           }
           toyMatrixOfLikeliks = globalMatrixOfLikeliks[which_to_allow,]
           toybedFileFiltered = globalBed[which_to_allow,]
-          found_CNVs <- as.matrix(find_all_CNVs(minimum_length_of_CNV, threshold, price_per_tile, initial_state, toyMatrixOfLikeliks, initial_state))
+          if (useCovarianceCorrection) {
+            # rows of pairs of neighbouring regions between the rows of the regions; segments start
+            # and end only on regions, found CNVs are mapped back to rows of regions
+            positionsOfPairs = which(diff(which_to_allow) == 1)
+            positionsOfPairs = positionsOfPairs[!is.na(pairCorrelations[which_to_allow[positionsOfPairs]])]
+            pairLikeliks = form_pair_likeliks_one_sample(coverage.normalised[,sam_no], localSds, pairCorrelations[which_to_allow[positionsOfPairs]],
+                                                         which_to_allow[positionsOfPairs], sqrt(local_cn_states / 2))
+            orderOfRows = order(c(seq_len(nrow(toyMatrixOfLikeliks)), positionsOfPairs + 0.5))
+            matrixWithPairs = rbind(as.matrix(toyMatrixOfLikeliks), pairLikeliks)[orderOfRows,,drop=F]
+            isRegionRow = c(rep(T, nrow(toyMatrixOfLikeliks)), rep(F, length(positionsOfPairs)))[orderOfRows]
+            found_CNVs <- as.matrix(find_all_CNVs(minimum_length_of_CNV, threshold, price_per_tile, initial_state, matrixWithPairs, initial_state, isRegionRow=isRegionRow))
+            if (nrow(found_CNVs) > 0) {
+              regionIndexOfRow = cumsum(isRegionRow)
+              found_CNVs[,2] = regionIndexOfRow[found_CNVs[,2]]
+              found_CNVs[,3] = regionIndexOfRow[found_CNVs[,3]]
+            }
+            rm(matrixWithPairs, pairLikeliks)
+          } else {
+            found_CNVs <- as.matrix(find_all_CNVs(minimum_length_of_CNV, threshold, price_per_tile, initial_state, toyMatrixOfLikeliks, initial_state))
+          }
           found_CNVs_recall = NULL
           if (superRecallThreshold < opt$scoreG) {
             if (nrow(found_CNVs) > 0) {

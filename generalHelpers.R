@@ -568,7 +568,29 @@ intersectionOfTwoIntervals = function(start1, end1, start2, end2) {
   }
 }
 
-find_one_CNV <- function(j, k, main_state, threshold, matrix_of_likeliks_local, min_CNV_len, blocked_states) {
+# Number of regions spanned by rows start..end minus one (end - start when every row is a region).
+# With --covarianceCorrection the likelihood matrix also holds rows for pairs of neighbouring
+# regions (isRegionRow FALSE); they do not count as regions.
+rowSpan <- function(start, end, isRegionRow = NULL) {
+  if (is.null(isRegionRow) || end < start) return(end - start)
+  return(sum(isRegionRow[start:end]) - 1)
+}
+
+# Maximum subarray sum where the subarray must start and end on rows with allowed == TRUE
+# (regions, never a row of a pair of regions). Returns c(sum, start, end), c(0, 0, 0) if no sum > 0.
+maxSubArraySumAllowed <- function(x, allowed) {
+  n = length(x)
+  prefix = cumsum(x)
+  startValues = ifelse(allowed, c(0, prefix[-n]), Inf)
+  minimumOfStarts = cummin(startValues)
+  startIndex = cummax(ifelse(is.finite(startValues) & startValues == minimumOfStarts, seq_len(n), 0))
+  values = ifelse(allowed & is.finite(minimumOfStarts), prefix - minimumOfStarts, -Inf)
+  best = which.max(values)
+  if (length(best) == 0 || values[best] <= 0) return(c(0, 0, 0))
+  return(c(values[best], startIndex[best], best))
+}
+
+find_one_CNV <- function(j, k, main_state, threshold, matrix_of_likeliks_local, min_CNV_len, blocked_states, isRegionRow = NULL) {
   # sweeping the likelihoods
   subset_matrix <- -1 * matrix_of_likeliks_local[j:k,,drop=F]
   matrix_of_BFs <- subset_matrix - subset_matrix[,main_state]
@@ -580,7 +602,10 @@ find_one_CNV <- function(j, k, main_state, threshold, matrix_of_likeliks_local, 
   # One Kadane scan per copy-number state takes microseconds, so this runs sequentially:
   # sending matrix_of_BFs to cluster workers (as the former foreach %dopar% did on every
   # call) cost far more than the computation itself.
-  if (Rcpp_global & is.double(matrix_of_BFs) & length(sequence_for_iteration) > 0) {
+  if (!is.null(isRegionRow)) {
+    allowedRows = isRegionRow[j:k]
+    detectedCNVs = t(vapply(sequence_for_iteration, function(i) {maxSubArraySumAllowed(matrix_of_BFs[,i], allowedRows)}, numeric(3)))
+  } else if (Rcpp_global & is.double(matrix_of_BFs) & length(sequence_for_iteration) > 0) {
     # all states in one C++ call, same results as the line below
     detectedCNVs = maxSubArraySumColumns(matrix_of_BFs, as.integer(sequence_for_iteration))
   } else {
@@ -589,7 +614,7 @@ find_one_CNV <- function(j, k, main_state, threshold, matrix_of_likeliks_local, 
   detectedCNVs = matrix(detectedCNVs, ncol=3)
   resultCNV = detectedCNVs[which.max(detectedCNVs[,1]),]
 
-  while (resultCNV[1] > threshold & resultCNV[3] - resultCNV[2] < min_CNV_len) {
+  while (resultCNV[1] > threshold & rowSpan(j + resultCNV[2] - 1, j + resultCNV[3] - 1, isRegionRow) < min_CNV_len) {
     start = resultCNV[2]
     end = resultCNV[3]
     factor = resultCNV[1] / (threshold - 1)
@@ -602,7 +627,11 @@ find_one_CNV <- function(j, k, main_state, threshold, matrix_of_likeliks_local, 
     for (i in 1:nrow(detectedCNVs)) {
       if (intersectionOfTwoIntervals(detectedCNVs[i,2], detectedCNVs[i,3], start, end) >= 0) {
         statesToRecalculate = c(statesToRecalculate, i)
-        detectedCNVs[i,] = maxSubArraySum(matrix_of_BFs[,sequence_for_iteration[i]])
+        if (is.null(isRegionRow)) {
+          detectedCNVs[i,] = maxSubArraySum(matrix_of_BFs[,sequence_for_iteration[i]])
+        } else {
+          detectedCNVs[i,] = maxSubArraySumAllowed(matrix_of_BFs[,sequence_for_iteration[i]], allowedRows)
+        }
       }
     }
     resultCNV = detectedCNVs[which.max(detectedCNVs[,1]),]
@@ -619,7 +648,10 @@ find_one_CNV <- function(j, k, main_state, threshold, matrix_of_likeliks_local, 
 }
 
 
-find_all_CNVs <- function(minimum_length_of_CNV, threshold, price_per_tile, initial_state, matrix_of_likeliks_local, very_initial_state, blocked_states=c(), penalties=c()) {
+find_all_CNVs <- function(minimum_length_of_CNV, threshold, price_per_tile, initial_state, matrix_of_likeliks_local, very_initial_state, blocked_states=c(), penalties=c(), isRegionRow=NULL) {
+  # isRegionRow: NULL (every row is a region) or a logical vector, FALSE for rows of pairs of
+  # neighbouring regions (--covarianceCorrection); CNVs then start and end only on regions and
+  # lengths count regions only
   vector_of_regions <- matrix(c(-10, 1, nrow(matrix_of_likeliks_local), initial_state), nrow=1, ncol=4)
   found_CNVs <- matrix(nrow=0, ncol=11)
   i = 1
@@ -630,8 +662,8 @@ find_all_CNVs <- function(minimum_length_of_CNV, threshold, price_per_tile, init
     end = current_region_to_look_for_CNVs[3]
     allowed_length = max(3, minimum_length_of_CNV)
     flag_not_found_or_too_short = F
-    if (end - start > allowed_length){
-      listOfFoundCNVs = find_one_CNV(start, end, current_region_to_look_for_CNVs[4], threshold, matrix_of_likeliks_local, minimum_length_of_CNV, blocked_states)
+    if (rowSpan(start, end, isRegionRow) > allowed_length){
+      listOfFoundCNVs = find_one_CNV(start, end, current_region_to_look_for_CNVs[4], threshold, matrix_of_likeliks_local, minimum_length_of_CNV, blocked_states, isRegionRow)
       found_CNV = listOfFoundCNVs[[1]]
       matrix_of_likeliks_local = listOfFoundCNVs[[2]]
       if (found_CNV[4] == 0)
@@ -642,18 +674,18 @@ find_all_CNVs <- function(minimum_length_of_CNV, threshold, price_per_tile, init
     if (flag_not_found_or_too_short) {
       # if we do not segment further we add CNV to the list - found CNV is not significant or 
       result_CNV <- current_region_to_look_for_CNVs
-      if (current_region_to_look_for_CNVs[4] != initial_state & end - start >= minimum_length_of_CNV){
+      if (current_region_to_look_for_CNVs[4] != initial_state & rowSpan(start, end, isRegionRow) >= minimum_length_of_CNV){
         bf_and_state <- find_final_state(start, end, very_initial_state, matrix_of_likeliks_local, blocked_states, penalties)
         result_CNV[1] = bf_and_state[1]
         result_CNV[4] = bf_and_state[2]
         likelik_score_read_depth_only <- bf_and_state[3]
-        if (bf_and_state[2] != initial_state & bf_and_state[1] < min(-threshold,  -price_per_tile * (end - start + 1))) {#}  & median(matrix_of_likeliks_local[start:end,bf_and_state[2]] - matrix_of_likeliks_local[start:end,very_initial_state]) <= 0) {
+        if (bf_and_state[2] != initial_state & bf_and_state[1] < min(-threshold,  -price_per_tile * (rowSpan(start, end, isRegionRow) + 1))) {#}  & median(matrix_of_likeliks_local[start:end,bf_and_state[2]] - matrix_of_likeliks_local[start:end,very_initial_state]) <= 0) {
           if (likelik_score_read_depth_only < -threshold) {
             found_CNVs <- rbind(found_CNVs, result_CNV)
           }
         }
       }
-    } else if (found_CNV[4] != 0 & found_CNV[3] - found_CNV[2] < minimum_length_of_CNV) {
+    } else if (found_CNV[4] != 0 & rowSpan(found_CNV[2], found_CNV[3], isRegionRow) < minimum_length_of_CNV) {
       # found CNV is too short!
       factor = found_CNV[1] / (threshold - 1)
       matrix_of_likeliks_local[found_CNV[2]:found_CNV[3],] = as.matrix(matrix_of_likeliks_local[found_CNV[2]:found_CNV[3],] / factor)
@@ -668,22 +700,29 @@ find_all_CNVs <- function(minimum_length_of_CNV, threshold, price_per_tile, init
       start_of_CNV <- found_CNV[2]
       end_of_CNV <- found_CNV[3]
       new_state <- found_CNV[4]
+      # with rows of pairs of regions, the pair row across a breakpoint belongs to no segment
+      leftEnd = start_of_CNV - 1
+      rightStart = end_of_CNV + 1
+      if (!is.null(isRegionRow)) {
+        if (leftEnd >= start && !isRegionRow[leftEnd]) leftEnd = leftEnd - 1
+        if (rightStart <= end && !isRegionRow[rightStart]) rightStart = rightStart + 1
+      }
       # segment found CNV itself
-      if (end_of_CNV - start_of_CNV >= minimum_length_of_CNV) {
+      if (rowSpan(start_of_CNV, end_of_CNV, isRegionRow) >= minimum_length_of_CNV) {
         vector_of_regions <- rbind(vector_of_regions, found_CNV)
       }
-      if (start_of_CNV - start >= minimum_length_of_CNV) { # if left part is big enough to add! CAUTION!!!
-        matrix_for_calculations <- colSums(matrix_of_likeliks_local[start:max(start, start_of_CNV - 1),,drop=F] - matrix_of_likeliks_local[start:max(start, start_of_CNV - 1), current_region_to_look_for_CNVs[4]])
+      if (rowSpan(start, leftEnd, isRegionRow) + 1 >= minimum_length_of_CNV) { # if left part is big enough to add! CAUTION!!!
+        matrix_for_calculations <- colSums(matrix_of_likeliks_local[start:max(start, leftEnd),,drop=F] - matrix_of_likeliks_local[start:max(start, leftEnd), current_region_to_look_for_CNVs[4]])
         determined_state <- which.min(matrix_for_calculations)
         BF <- -1 * min(matrix_for_calculations)
-        left_part <- c(BF, start, start_of_CNV - 1, determined_state)
+        left_part <- c(BF, start, leftEnd, determined_state)
         vector_of_regions <- rbind(vector_of_regions, left_part)
       }
-      if (end - end_of_CNV >= minimum_length_of_CNV) { # if right part is big enough to add! CAUTION!!!
-        matrix_for_calculations <- colSums(matrix_of_likeliks_local[min(end, end_of_CNV + 1):end,,drop=F] - matrix_of_likeliks_local[min(end, end_of_CNV + 1):end, current_region_to_look_for_CNVs[4]])
+      if (rowSpan(rightStart, end, isRegionRow) + 1 >= minimum_length_of_CNV) { # if right part is big enough to add! CAUTION!!!
+        matrix_for_calculations <- colSums(matrix_of_likeliks_local[min(end, rightStart):end,,drop=F] - matrix_of_likeliks_local[min(end, rightStart):end, current_region_to_look_for_CNVs[4]])
         determined_state <- which.min(matrix_for_calculations)
         BF <- -1 * min(matrix_for_calculations)
-        right_part <- c(BF, end_of_CNV + 1, end, determined_state)
+        right_part <- c(BF, rightStart, end, determined_state)
         vector_of_regions <- rbind(vector_of_regions, right_part)
       }
     }

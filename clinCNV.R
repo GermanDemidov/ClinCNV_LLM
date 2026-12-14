@@ -155,6 +155,9 @@ option_list = list(
   make_option("--minimumClone", type="double", default=0.15, 
               help="minimum cell fraction (raw purity, not relative to the tumor) of any clone; smaller clones are removed from the model. A value <= 1 is a fraction, > 1 a percent [default %default]"),  
   
+  make_option("--covarianceCorrection", action="store_true", default=F, 
+              help="germline only: add the likelihood of each pair of neighbouring regions (correlation of the pair estimated in the cluster) between the rows of the likelihood matrix, so segmentation uses it; segments still start and end only on regions. Off by default: then covariances only re-score CNVs after their discovery [default %default]"),  
+  
   make_option("--superRecall", type="double", default=10000, 
               help="Super recall mode - after calling normal CNVs it tries to find CNVs with any length that are better than pre-specified threshold"),  
   

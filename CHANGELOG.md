@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Germline: new option `--covarianceCorrection` (off by default, results without it are unchanged). The correlation of each pair of neighbouring regions (at most 1 kb apart) is estimated in the cluster (the pair's own robust correlation, shrunk towards a smooth GAM on distance, lengths and noise of the two regions) and its likelihood is put as a row between the two regions in the likelihood matrix, so ClinCNV's segmentation uses it. Segments start and end only on regions, never on a row of a pair. The former re-scoring of found CNVs with the covariance tree is then skipped. Not available with off-target regions.
+
 ## 2.0.0 (2026-12-09)
 
 Developed by German Demidov together with Claude (an AI model by Anthropic), starting from ClinCNV 1.20.0. Input files and the command line are compatible with 1.x. Somatic defaults changed, so somatic results differ from 1.x; germline results are the same except where `--superRecall` is used.

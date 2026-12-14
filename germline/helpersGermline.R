@@ -484,6 +484,81 @@ returnTreeForCorrelation <- function(coverage.normalised.local, sdsOfGermlineSam
 }
 
 
+# --covarianceCorrection: correlation of each pair of neighbouring regions (i, i + 1), NA where
+# there is no pair (other chromosome, chrX/chrY, more than maxDistance bp apart, no variance).
+# Correlations of neighbouring regions are mostly specific to the pair (on 200 1000G exomes the
+# correlation of the same pair in two halves of the samples agreed at r = 0.85, while distance and
+# lengths explained little, r = 0.2-0.3). So each pair keeps its own robust (Qn) correlation, the
+# same estimate as returnTreeForCorrelation, shrunk on Fisher's z scale towards a smooth model
+# (mgcv GAM on log distance, log lengths and log sds of the two regions); the less samples the
+# cluster has, the stronger the shrinkage. Negative correlations are kept.
+estimatePairCorrelations <- function(coverage.normalised.local, sdsOfGermlineSamples, sdsOfProbes, bedFileFilteredTmp, maxDistance = 1000, maxAbsCorrelation = 0.9) {
+  n = nrow(coverage.normalised.local)
+  result = rep(NA_real_, n)
+  if (n < 2) return(result)
+  chroms = bedFileFilteredTmp[,1]
+  starts = as.numeric(bedFileFilteredTmp[,2])
+  ends = as.numeric(bedFileFilteredTmp[,3])
+  left = 1:(n - 1)
+  right = left + 1
+  distances = starts[right] - ends[left] + 1
+  usable = chroms[left] == chroms[right] & !chroms[left] %in% c("chrX", "chrY", "X", "Y") &
+    distances <= maxDistance & sdsOfProbes[left] > 0 & sdsOfProbes[right] > 0
+  left = left[usable]; right = right[usable]; distances = distances[usable]
+  if (length(left) == 0) return(result)
+  coverageNormalisedBySds = sweep(coverage.normalised.local - 1, 2, sdsOfGermlineSamples, FUN="/")
+  first_component = coverageNormalisedBySds[left,,drop=F] / (sqrt(2) * sdsOfProbes[left])
+  second_component = coverageNormalisedBySds[right,,drop=F] / (sqrt(2) * sdsOfProbes[right])
+  var_of_u = rowQn(first_component + second_component) ** 2
+  var_of_v = rowQn(first_component - second_component) ** 2
+  rm(first_component, second_component, coverageNormalisedBySds)
+  correlations = (var_of_u - var_of_v) / (var_of_u + var_of_v + 10**-10)
+  clip = function(r) pmin(pmax(r, -maxAbsCorrelation), maxAbsCorrelation)
+  z = atanh(clip(correlations))
+  # sampling variance of z for the Qn-based correlation, calibrated on 1000G exomes (about 1.32 / (n - 3))
+  samplingVariance = 1.32 / max(ncol(coverage.normalised.local) - 3, 1)
+  lengthsLeft = pmax(ends[left] - starts[left], 1)
+  lengthsRight = pmax(ends[right] - starts[right], 1)
+  predictors = data.frame(z = z, logDistance = log(pmax(distances, 1)),
+                          logMinLength = log(pmin(lengthsLeft, lengthsRight)), logMaxLength = log(pmax(lengthsLeft, lengthsRight)),
+                          logMinSd = log(pmin(sdsOfProbes[left], sdsOfProbes[right])), logMaxSd = log(pmax(sdsOfProbes[left], sdsOfProbes[right])))
+  prior = rep(median(z), length(z))
+  if (length(z) >= 200 && requireNamespace("mgcv", quietly = TRUE)) {
+    fit = tryCatch(mgcv::bam(z ~ s(logDistance) + s(logMinLength) + s(logMaxLength) + s(logMinSd) + s(logMaxSd), data = predictors),
+                   error = function(e) NULL)
+    if (!is.null(fit)) prior = as.numeric(predict(fit, predictors))
+  }
+  betweenPairsVariance = max(var(z - prior) - samplingVariance, 10**-4)
+  weightOfOwnEstimate = betweenPairsVariance / (betweenPairsVariance + samplingVariance)
+  print(paste("Covariance correction:", length(z), "pairs of neighbouring regions; weight of the pair's own correlation:", round(weightOfOwnEstimate, 3)))
+  result[left] = clip(tanh(weightOfOwnEstimate * z + (1 - weightOfOwnEstimate) * prior))
+  return(result)
+}
+
+
+# --covarianceCorrection: likelihood rows of pairs of neighbouring regions, to put between the rows
+# of the likelihood matrix (-2 log likelihood, as form_matrix_of_likeliks_one_sample). Row of pair
+# (i, i + 1) and state m: -2 log of the bivariate normal density of the two standardised residuals
+# with correlation rho, minus the two univariate terms already in the rows of the regions, so that
+# a segment containing both regions and the pair row has the bivariate likelihood. Residuals are
+# capped at 10 sds as in the univariate rows. States with expected value < 0.1 (homozygous
+# deletions) get 0, as in the former re-scoring. Returns a matrix with one row per element of
+# leftRows (indices into values / sds; the pair is leftRows[p], leftRows[p] + 1).
+form_pair_likeliks_one_sample <- function(values, sds, rhos, leftRows, vectorOfCNstates, cap = 10) {
+  result = matrix(0, nrow=length(leftRows), ncol=length(vectorOfCNstates))
+  if (length(leftRows) == 0) return(result)
+  rho = rhos
+  oneMinusRho2 = 1 - rho^2
+  for (l in seq_along(vectorOfCNstates)) {
+    if (vectorOfCNstates[l] < 0.1) next
+    a = pmin(pmax((values[leftRows] - vectorOfCNstates[l]) / sds[leftRows], -cap), cap)
+    b = pmin(pmax((values[leftRows + 1] - vectorOfCNstates[l]) / sds[leftRows + 1], -cap), cap)
+    result[,l] = log(oneMinusRho2) + (a^2 - 2 * rho * a * b + b^2) / oneMinusRho2 - a^2 - b^2
+  }
+  return(result)
+}
+
+
 form_matrix_of_likeliks_one_sample_with_cov <- function(i, j, k, sds, resid, cn_states, covarianceTree, currentBedFile, threshold_local) {
   distancesToPredict = (currentBedFile[2:nrow(currentBedFile),2] - currentBedFile[1:(nrow(currentBedFile) - 1),3] + 1)
   distancesToPredict[which(is.na(distancesToPredict))] = 10**6
