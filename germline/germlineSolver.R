@@ -4,11 +4,8 @@ library(party)
 
 cn_states <- 0:8
 if (opt$mosaicism) {
-  cn_states_mosaicism <- seq(from=1.1, to=2.9, by=0.05)
-  
-  diffs <- sapply(cn_states_mosaicism, function(i) {min(abs(cn_states - i))})
-  cn_states_mosaicism = cn_states_mosaicism[which(diffs > 0.09 & diffs < 0.91)]
-  cn_states_mosaicism = unique(c(cn_states, cn_states_mosaicism))
+  source(file.path(opt$folderWithScript, "germline", "mosaicDetection.R"), local=TRUE)
+  parRegionsForMosaic = parsePARForMosaic(opt$par)
 }
 
 
@@ -61,6 +58,9 @@ if (!is.null(polymorphicRegions)) {
       positionsInPolymorphic = c(positionsInPolymorphic, chromInBed[whichInsideVariant])
     }
   }
+}
+if (opt$mosaicism) {
+  mosaicScales = mosaicSampleScales(coverage.normalised, bedFileFiltered)
 }
 print(paste("Calling started", Sys.time()))
 # Calling of germline samples. Samples are independent, so with a cluster they are called in
@@ -125,20 +125,9 @@ for (sam_no in samplesOfThisJob) {
   
   
   matrix_of_likeliks_for_FDR <- form_matrix_of_likeliks_one_sample(1, ncol(coverage.normalised), sam_no, localSds, coverage.normalised, sqrt(cn_states / 2))
-  if (opt$mosaicism) {
-    matrix_of_likeliks_for_FDR_mosaic <- form_matrix_of_likeliks_one_sample(1, ncol(coverage.normalised), sam_no, localSds, coverage.normalised, sqrt(cn_states_mosaicism / 2))
-  }
   if (!is.null(polymorphicRegions)) {
     matrix_of_likeliks_for_FDR[positionsInPolymorphic,] = 0
     matrix_of_likeliks_for_FDR[positionsInPolymorphic,main_initial_state] = 0
-    if (opt$mosaicism) {
-      matrix_of_likeliks_for_FDR_mosaic[positionsInPolymorphic,] = 0
-      matrix_of_likeliks_for_FDR_mosaic[positionsInPolymorphic,main_initial_state] = 0
-    }
-  }
-  if (opt$mosaicism) {
-    fineForMosaicism = 1
-    matrix_of_likeliks_for_FDR_mosaic[,which(cn_states_mosaicism %% 1 != 0)] = matrix_of_likeliks_for_FDR_mosaic[,which(cn_states_mosaicism %% 1 != 0)] + fineForMosaicism
   }
   matrix_of_likeliks <- matrix_of_likeliks_for_FDR
   
@@ -146,24 +135,15 @@ for (sam_no in samplesOfThisJob) {
   
   if (sam_no_off) {
     matrix_of_likeliks_off = form_matrix_of_likeliks_one_sample(1, ncol(coverage.normalised.off), sam_no_off, localSdsOff, coverage.normalised.off, sqrt(cn_states / 2))
-    if (opt$mosaicism) {
-      matrix_of_likeliks_off_mosaic = form_matrix_of_likeliks_one_sample(1, ncol(coverage.normalised.off), sam_no_off, localSdsOff, coverage.normalised.off, sqrt(cn_states_mosaicism / 2))
-    }
     globalBed = rbind(bedFileFiltered, bedFileFilteredOfftarget)
     orderOfBed = order(globalBed[,1], as.numeric(globalBed[,2]))
     globalBed = globalBed[orderOfBed,]
     globalMatrixOfLikeliks = rbind(matrix_of_likeliks, matrix_of_likeliks_off)
     globalMatrixOfLikeliks = globalMatrixOfLikeliks[orderOfBed,]
-    if (opt$mosaicism) {
-      globalMatrixOfLikeliksMosaic = rbind(matrix_of_likeliks_for_FDR_mosaic, matrix_of_likeliks_off_mosaic)[orderOfBed,]
-    }
     sdsForOutput = c(localSds, localSdsOff)[orderOfBed]
   } else {
     globalBed = bedFileFiltered
     globalMatrixOfLikeliks = matrix_of_likeliks
-    if (opt$mosaicism) {
-      globalMatrixOfLikeliksMosaic = matrix_of_likeliks_for_FDR_mosaic
-    }
   }
   
   sizesOfPointsFromLocalSds <- 0.1 / localSds 
@@ -201,12 +181,8 @@ for (sam_no in samplesOfThisJob) {
       start = left_borders[[l]]
       end = right_borders[[l]]
       for (k in 1:2) {
-        armFinalized = F
         local_cn_states = cn_states
-        presenceOfMosaicVariants = F
-        while(!armFinalized) {
-          
-          if (opt$mosaicism == F | chrom %in% c("chrX", "chrY")) armFinalized = T
+        { # one pass per arm
           output_of_plots <-  paste0(folder_name, sample_name)
           which_to_allow <- "NA"
           which_to_allow_ontarget <- "NA"
@@ -225,27 +201,11 @@ for (sam_no in samplesOfThisJob) {
             which_to_allow_ontarget = which(bedFileFiltered[,1] == chrom & as.numeric(bedFileFiltered[,2]) >= as.numeric(right_borders[[l]]) & as.numeric(bedFileFiltered[,3]) <= ends_of_chroms[[l]] )
           }
           if (length(which_to_allow) <= 1) {
-            armFinalized = T
             next
-          }
-          polymorphicFromThisArm = c()
-          if (length(polymorphicRegions) > 0 & opt$mosaicism) {
-            polymorphicFromThisArm = intersect(polymorphicRegions, which_to_allow_ontarget)
           }
           toyMatrixOfLikeliks = globalMatrixOfLikeliks[which_to_allow,]
           toybedFileFiltered = globalBed[which_to_allow,]
-          if (presenceOfMosaicVariants == F) {
-            found_CNVs <- as.matrix(find_all_CNVs(minimum_length_of_CNV, threshold, price_per_tile, initial_state, toyMatrixOfLikeliks, initial_state))
-          } else {
-            local_cn_states = cn_states_mosaicism
-            toyMatrixOfLikeliksMosaic = globalMatrixOfLikeliksMosaic[which_to_allow,]
-            found_CNVs <- as.matrix(find_all_CNVs(minimum_length_of_CNV, threshold, price_per_tile, initial_state, toyMatrixOfLikeliksMosaic, initial_state))
-            found_CNVs_mosaic_too_short = which(local_cn_states[found_CNVs[,4]] %% 1 != 0 & (found_CNVs[,3]- found_CNVs[,2]) < max(10, 3 * opt$lengthG))
-            if (length(found_CNVs_mosaic_too_short) > 0) {
-              found_CNVs = found_CNVs[-found_CNVs_mosaic_too_short,,drop=F]
-            }
-            armFinalized = T
-          }
+          found_CNVs <- as.matrix(find_all_CNVs(minimum_length_of_CNV, threshold, price_per_tile, initial_state, toyMatrixOfLikeliks, initial_state))
           found_CNVs_recall = NULL
           if (superRecallThreshold < opt$scoreG) {
             if (nrow(found_CNVs) > 0) {
@@ -286,40 +246,6 @@ for (sam_no in samplesOfThisJob) {
           toySizesOfPointsFromLocalSds = sizesOfPointsFromLocalSds[which_to_allow]
           toyCoverageGermline = coverage.normalised[which_to_allow_ontarget,sam_no]
           toyCoverageGermlineCohort = coverage.normalised[which_to_allow_ontarget,,drop=F]
-          
-          ### CHECKING FOR MOSAICISM!
-          if (length(which_to_allow_ontarget) > max(10, opt$lengthG * 2)) {
-            positionsToRemove = c()
-            if (nrow(found_CNVs) > 0) {
-              for (z in 1:nrow(found_CNVs)) {
-                positionsToRemove = c(positionsToRemove, found_CNVs[z,2]:found_CNVs[z,3])
-              }
-            }
-            if (length(polymorphicFromThisArm) > 0) {
-              positionsToRemove = c(positionsToRemove, polymorphicFromThisArm)
-            }
-            toyCoverageGermlineWithoutNonMosaicCNVs = toyCoverageGermline
-            if (length(positionsToRemove) > 0) {
-              toyCoverageGermlineWithoutNonMosaicCNVs = toyCoverageGermlineWithoutNonMosaicCNVs[-positionsToRemove]
-            }
-            if (length(toyCoverageGermlineWithoutNonMosaicCNVs) <= max(10, opt$lengthG * 2)) {print("Less than required number of regions for mosaic CNVs detection");armFinalized = T} else {
-              rollingThrowCoverage = runmed(toyCoverageGermlineWithoutNonMosaicCNVs, max(10, opt$lengthG * 2))
-              standDevOfRolling = Qn(rollingThrowCoverage)
-              locationOfRolling = median(rollingThrowCoverage)
-              if (max(abs(rollingThrowCoverage - 1)) > max(3 * standDevOfRolling, 0.05) & !chrom %in% c("chrX", "chrY")) {
-                if (opt$mosaicism) {
-                  presenceOfMosaicVariants = T
-                  if (!armFinalized)
-                    next
-                }
-              } else {
-                armFinalized = T
-              }
-            }
-          } else {
-            armFinalized = T
-          }
-          ### CHECKING FOR MOSAICISM OVER!
           
           if (nrow(found_CNVs) > 0) {
             alleleFrequency = rep(1 / ncol(coverage.normalised), nrow(found_CNVs))
@@ -538,6 +464,24 @@ for (sam_no in samplesOfThisJob) {
   }
   
   
+  # large mosaic events and runs of homozygosity (report only, see germline/mosaicDetection.R)
+  mosaicSummaryLine = c()
+  if (opt$mosaicism) {
+    print(paste("Mosaic event detection for sample", sample_name, Sys.time()))
+    bafsOfSample = readGermlineBaf(opt$bafFolder, sample_name)
+    mosaicResult = detectMosaicEvents(coverage.normalised, bedFileFiltered, sdsOfProbes, sam_no, genderOfSamples,
+                                      found_CNVs_total[,1:3,drop=F], bafsOfSample, opt$mosaicMinRegions,
+                                      opt$mosaicMaskVariable, opt$mosaicZ, parRegionsForMosaic, mosaicScales)
+    rohResult = NULL
+    if (!is.null(bafsOfSample)) {
+      germlineDeletions = found_CNVs_total[as.numeric(found_CNVs_total[,4]) < 2, 1:3, drop=F]
+      germlineDeletions[germlineDeletions[,1] == "chrXP", 1] = "chrX"
+      rohResult = detectROH(bafsOfSample, genderOfSamples[sam_no], germlineDeletions, opt$rohMinSNVs)
+    }
+    mosaicSummaryLine = writeMosaicAndROH(paste0(folder_name, sample_name), sample_name, mosaicResult, rohResult,
+                                          opt$mosaicMaxChromosomes, !is.null(bafsOfSample), clincnvVersion, opt$visulizationIGV)
+  }
+
   finalPValue = 1.0
   fileToOut <- paste0(folder_name, sample_name, paste0("/", sample_name, "_cnvs.tsv"))
   fileConn<-file(fileToOut)
@@ -553,7 +497,8 @@ for (sam_no in samplesOfThisJob) {
     paste("##number of iterations:", iterations, was_denoising_used, collapse = " "), 
     paste("##quality used at final iteration:", threshold, collapse = " "), 
     paste("##was it outlier after clustering:", outliersByClustering[sam_no], collapse = " "),
-    paste("##fraction of outliers:", round(median(vectorWithNumberOfOutliers), digits=3), collapse = " ")), fileConn)
+    paste("##fraction of outliers:", round(median(vectorWithNumberOfOutliers), digits=3), collapse = " "),
+    mosaicSummaryLine), fileConn)
   close(fileConn)
   found_CNVs_total[,7] = (format(as.numeric(found_CNVs_total[,7]), nsmall=3))
   found_CNVs_total[,8] = (format(as.numeric(found_CNVs_total[,8]), nsmall=3))
