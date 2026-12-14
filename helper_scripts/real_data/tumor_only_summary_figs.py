@@ -5,6 +5,8 @@ fig1: what to expect - CNAs found by size, calls confirmed by cell fraction, off
       (numbers from the score tables of score_tumor_only.py, on-target run unless stated)
 fig2: ploidy of the 36 karyotyped lines, every tool against the karyotype
 fig3: --triploid reruns against the consensus of the other tools
+fig_purity: purity of every cell line, ABSOLUTE and ClinCNV (--tumors)
+fig_header: an example of the header lines that advise a rerun (--header-example)
 
 usage: tumor_only_summary_figs.py --karyo karyo_compare.tsv --trip trip_compare.tsv --outdir doc/benchmark/images
        (karyo_compare.tsv / trip_compare.tsv: per-line ploidies, columns as written by the benchmark scripts;
@@ -172,17 +174,82 @@ def fig3(trip, out):
     fig.savefig(os.path.join(out, "real_data_tumor_only_triploid_reruns.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
 
+def fig_purity(tumors, out):
+    """Purity of each cell line with ABSOLUTE: ClinCNV's main clone and ABSOLUTE, counted in purity bins."""
+    t = pd.read_csv(tumors, sep="\t")
+    t = t[t.PURITY.notna()]
+    edges = [0, 0.8, 0.88, 0.95, 1.001]
+    labs = ["below 0.8", "0.8-0.88", "0.88-0.95", "0.95-1.0"]
+    a = np.histogram(t.PURITY, edges)[0]
+    c = np.histogram(t.clincnv_purity, edges)[0]
+    fig, ax = plt.subplots(figsize=(7, 3.2))
+    xs = np.arange(len(labs))
+    w = 0.38
+    for off, v, col, lab in ((-w / 2 - 0.01, a, MUTED, "ABSOLUTE (SNP6 array)"),
+                             (w / 2 + 0.01, c, BLUE, "ClinCNV main clone (exome, tumor-only)")):
+        ax.bar(xs + off, v, w, color=col, label=lab)
+        for x, n in zip(xs + off, v):
+            ax.text(x, n + 1.5, str(n), ha="center", fontsize=8, color=INK)
+    ax.set_xticks(xs, labs)
+    ax.set_xlabel("purity (fraction of cells in the main clone)", fontsize=8.5)
+    ax.set_ylabel(f"cell lines (of {len(t)})", fontsize=8.5)
+    ax.set_ylim(0, len(t) + 12)
+    ax.legend(fontsize=8, frameon=False, loc="upper left")
+    style(ax)
+    fig.savefig(os.path.join(out, "real_data_tumor_only_purity.png"), dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def fig_header(header, out):
+    """An example of the output header lines that advise a rerun, with the advice highlighted."""
+    import textwrap
+    lines = [l.rstrip("\n") for l in open(header) if l.strip()]
+    keys = ("try to rerun with --triploid flag!", "consider rerunning with --triploid",
+            "try to rerun with WGD flag!", "best: 2/1", "best: 2/1 at median")
+    notes = {"##WGD evidence": "whole genome doubling hint: Bielski criterion, LOH fraction, ploidy\n"
+                               "(here: not met, no WGD advice)",
+             "##Triploid evidence": "the arms at the median coverage level look like 2/1\n(BAF at 1/3 and 2/3)",
+             "##Baseline likelihoods": "the whole genome fits best with the median level read as 2/1"}
+    wrapped = []
+    for l in lines:
+        name = next((k for k in notes if l.startswith(k)), None)
+        wrapped.append((name, textwrap.wrap(l, 118)))
+    total = sum(len(w) for _, w in wrapped) + 3 * len(wrapped)
+    fig = plt.figure(figsize=(11, 0.19 * total + 0.4))
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.axis("off")
+    y = 1.0
+    dy = 1.0 / (total + 1)
+    for name, w in wrapped:
+        ax.text(0.01, y - dy * 0.4, notes.get(name, ""), fontsize=8.5, color=BLUE, va="top", style="italic")
+        y -= dy * 2.2
+        for seg in w:
+            hit = any(k in seg for k in keys)
+            ax.text(0.01, y, seg, family="monospace", fontsize=7.6, va="top",
+                    color=INK if not hit else "#000000",
+                    bbox=dict(facecolor="#fff3c4", edgecolor="none", pad=1.2) if hit else None)
+            y -= dy
+        y -= dy * 0.8
+    fig.savefig(os.path.join(out, "real_data_tumor_only_header_example.png"), dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--karyo", required=True)
     p.add_argument("--trip", required=True)
     p.add_argument("--outdir", required=True)
+    p.add_argument("--tumors", help="per-tumor table with PURITY and clincnv_purity (tumor_only_report.py tables)")
+    p.add_argument("--header-example", help="text file with the ##WGD evidence, ##Triploid evidence and ##Baseline likelihoods lines of one tumor")
     a = p.parse_args()
     os.makedirs(a.outdir, exist_ok=True)
     fig1(a.outdir)
     fig2(a.karyo, a.outdir)
     fig3(a.trip, a.outdir)
+    if a.tumors:
+        fig_purity(a.tumors, a.outdir)
+    if a.header_example:
+        fig_header(a.header_example, a.outdir)
 
 
 if __name__ == "__main__":
