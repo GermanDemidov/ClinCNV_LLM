@@ -61,6 +61,8 @@ if (!is.null(polymorphicRegions)) {
 }
 if (opt$mosaicism) {
   mosaicScales = mosaicSampleScales(coverage.normalised, bedFileFiltered)
+  # centre and variance of every heterozygous SNV in the cohort (BAF files of the other samples)
+  bafSiteReference = buildBafSiteReference(opt$bafFolder, colnames(coverage.normalised), bedFileFiltered, opt$mosaicMinRegions)
 }
 print(paste("Calling started", Sys.time()))
 # Calling of germline samples. Samples are independent, so with a cluster they are called in
@@ -471,7 +473,8 @@ for (sam_no in samplesOfThisJob) {
     bafsOfSample = readGermlineBaf(opt$bafFolder, sample_name)
     mosaicResult = detectMosaicEvents(coverage.normalised, bedFileFiltered, sdsOfProbes, sam_no, genderOfSamples,
                                       found_CNVs_total[,1:3,drop=F], bafsOfSample, opt$mosaicMinRegions,
-                                      opt$mosaicMaskVariable, opt$mosaicZ, parRegionsForMosaic, mosaicScales)
+                                      opt$mosaicMaskVariable, opt$mosaicZ, parRegionsForMosaic, mosaicScales,
+                                      bafSiteReference, opt$rohMinSNVs)
     rohResult = NULL
     if (!is.null(bafsOfSample)) {
       germlineDeletions = found_CNVs_total[as.numeric(found_CNVs_total[,4]) < 2, 1:3, drop=F]

@@ -58,7 +58,7 @@ Developed by German Demidov together with Claude (an AI model by Anthropic), sta
 ### Mosaic events and runs of homozygosity (germline, `--mosaicism`)
 
 - `--mosaicism` was rewritten: a report-only search for large mosaic losses and gains (one copy at most, at least `--mosaicMinRegions` 250 regions), robust against noisy samples (event must stand out both within the sample and against the cohort; more than `--mosaicMaxChromosomes` 3 affected chromosomes flags the sample as noisy). Most variable regions of the cohort and whole-copy germline calls are masked. Germline calls are unchanged; without the flag all output is identical. The 1.x mosaic states (1.1-2.9 inside the germline caller) are removed.
-- With BAF files in `--bafFolder` (created from VCFs if missing, all genotypes): cell fraction from the BAF, mosaic copy-neutral LOH, and runs of homozygosity in `<sample>_ROH.tsv`.
+- With BAF files in `--bafFolder` (created from VCFs if missing, all genotypes): cell fraction from the BAF, mosaic copy-neutral LOH, and runs of homozygosity in `<sample>_ROH.tsv`. The BAF files of the whole cohort serve as reference: per-SNV centre and spread, and copy-neutral LOH must stand out against the same windows in the other samples (`baf_z_cohort`), which removes artefacts shared by all samples (segmental duplications, HLA, immunoglobulin loci). ROH do not span gaps of more than 3 Mb without SNVs.
 - New outputs `<sample>_mosaic.tsv`, `<sample>_mosaic_cnvs.seg` (IGV), `<sample>_ROH.tsv`, header line `##mosaic events` in `_cnvs.tsv`.
 - Simulator: `--mosaic-samples`, `--roh-samples`, `--germline-bafs`; `helper_scripts/compare_mosaic.py` scores the calls, `helper_scripts/plot_mosaic_sample.py` plots a whole sample with copy number and BAF.
 
