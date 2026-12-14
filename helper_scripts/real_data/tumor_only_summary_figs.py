@@ -38,8 +38,8 @@ def fig1(out):
     fig, axs = plt.subplots(1, 3, figsize=(15, 4.2), gridspec_kw={"wspace": 0.32})
     # a: found by size (array CNAs, confirmed by coverage / all)
     sizes = ["1-9", "10-30", "31-100", "101-300", ">300"]
-    g_all, g_conf = [24, 38, 61, 90, 98], [28, 45, 71, 90, 98]
-    l_all, l_conf = [7, 33, 62, 82, 91], [9, 38, 68, 85, 91]
+    g_all, g_conf = [24, 38, 59, 88, 98], [28, 45, 69, 89, 98]
+    l_all, l_conf = [7, 31, 63, 82, 90], [9, 36, 70, 85, 91]
     ax = axs[0]
     xs = np.arange(len(sizes))
     ax.plot(xs, g_conf, color=GAIN, lw=2, marker="o", ms=6, label="gains")
@@ -58,8 +58,8 @@ def fig1(out):
     style(ax)
     # b: confirmed by call cell fraction
     cf = ["<=0.2", "0.2-0.3", "0.3-0.5", "0.5-0.8", "0.8-1"]
-    g, gn = [21, 56, 93, 97, 98], [1237, 1063, 1031, 1756, 2306]
-    l, ln = [30, 56, 79, 81, 93], [159, 140, 537, 480, 924]
+    g, gn = [25, 65, 94, 97, 98], [1231, 1076, 1051, 1745, 2153]
+    l, ln = [26, 50, 75, 82, 93], [186, 151, 517, 519, 909]
     ax = axs[1]
     w = 0.38
     ax.bar(xs - w / 2 - 0.01, g, w, color=GAIN, label="gain calls")
@@ -77,9 +77,9 @@ def fig1(out):
     ax.legend(fontsize=8, frameon=False, loc="upper right", ncol=2)
     style(ax)
     # c: setups, calls per sample
-    setups = ["on-target\nonly", "+ 100 kb\nmasked", "+ 50 kb\nunmasked"]
-    tum, fib = [97, 99, 280], [98, 97, 186]
-    lprec = [81, 80, 69]
+    setups = ["on-target\nonly", "+ 100 kb masked\n(earlier code)", "+ 50 kb unmasked\n(earlier code)"]
+    tum, fib = [96, 99, 280], [88, 97, 186]
+    lprec = [77, 80, 69]
     ax = axs[2]
     xs3 = np.arange(3)
     ax.bar(xs3 - w / 2 - 0.01, tum, w, color=AQUA, label="per tumor")
