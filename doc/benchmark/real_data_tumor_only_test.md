@@ -11,9 +11,11 @@ served as the normal background (no matched normals).
 
 *(a) Share of array CNAs that ClinCNV finds, by CNA size in exome targets; solid lines count only CNAs confirmed by the
 exome coverage, dashed lines all array CNAs. (b) Share of ClinCNV calls confirmed by the array, by the fraction of cells
-that carry the call. (c) ClinCNV calls per tumor with three coverage setups, split into calls confirmed by the array
-(dark green, bottom) and not confirmed (light green, top), next to the calls per normal fibroblast line (light grey:
-their arrays are flat, so none is confirmed). (d) One dot per cell line: ABSOLUTE's purity (x) against ClinCNV's main clone
+that carry the call. (c) ClinCNV gain and loss calls per tumor (left bar) and per normal fibroblast line (right bar) with
+three coverage setups. Tumor calls are split into calls confirmed by the array (dark green), likely germline calls
+(purple: at loci called in at least two fibroblast lines) and calls not confirmed (light green). The fibroblast arrays
+are flat, so their calls are likely germline (purple) or unconfirmed (light grey). The white text gives the confirmed
+calls per tumor and the array CNAs they fall on. (d) One dot per cell line: ABSOLUTE's purity (x) against ClinCNV's main clone
 (y), with a small jitter because 66 cell lines sit at 1.0 / 1.0. (e) The three header lines of KYSE-30's `_cnvs.tsv`
 output; ClinCNV's advice is highlighted and the blue notes explain each line.*
 
@@ -23,7 +25,9 @@ output; ClinCNV's advice is highlighted and the blue notes explain each line.*
 - **Calls present in at least 30% of the cells are right (b).** 96% of such gains and 85% of such losses agree with the
   array. Calls in fewer cells are mostly noise: the flat fibroblasts get them too.
 - **On-target coverage is enough (c).** Adding 100 kb off-target windows with known CNV regions masked gives the same
-  result. Unmasked 50 kb windows triple the number of calls without finding more CNAs.
+  result. Unmasked 50 kb windows triple the number of calls without finding more CNAs: the confirmed calls rise from 74
+  to 204 per tumor, but they fall on the same 47 array CNAs, cut into smaller pieces, while unconfirmed tumor calls and
+  fibroblast calls triple.
 - **Purity is right (d).** Cell lines are nearly pure, and ClinCNV finds a main clone at 0.95-1.0 in 94 of the 99 cell
   lines with an ABSOLUTE estimate (ABSOLUTE: 96 of 99, the rest 0.90-0.93). Four of the five cell lines below 0.88
   (MOLM-16, NB-4, SIG-M5, SW579) are polyploid by karyotype or by the other tools; without a matched normal ClinCNV
@@ -219,7 +223,10 @@ differs slightly from the table above):
 
 Masked 100 kb windows give the same result as on-target coverage alone, with slightly more losses found. Unmasked 50 kb
 windows are too noisy in exomes: each window has little coverage, and polymorphic CNV regions between targets look like
-CNAs.
+CNAs. With them a CNA is split into more calls: the median confirmed call is 2.3 Mb long instead of 5.5 Mb, and 21% of
+the calls cover fewer than 10 targets (1% on-target). So the number of confirmed calls almost triples (74 to 204 per
+tumor) while the array CNAs found stay the same (47 per tumor), and fewer array-changed targets are called (93% and 84%
+instead of 97% and 91%).
 
 **By size** (on-target only; the summary figure, panel a):
 
@@ -250,10 +257,20 @@ and 85% of losses are confirmed.
 ### Low-level calls, seen in the fibroblasts
 
 The 26 fibroblast cell lines have flat array profiles. With on-target coverage only, ClinCNV still makes 88 autosomal calls per
-fibroblast cell line (186 with 50 kb off-target windows), almost all low-level gains
-with a cell fraction of 0.15-0.25 covering whole arms. Only 45 calls per cell line have a cell fraction of 0.3 or more, and
-they cover 1.2% of the genome (64 calls and 1.6% with 50 kb windows). The masked 100 kb run gave about the same as on-target
-only. Female cell lines also get
+fibroblast cell line (186 with 50 kb off-target windows). Most of them are not errors:
+
+- **About 34 per line are small copy-neutral LOH calls** (median 0.3-0.5 Mb) at a cell fraction of 0.3 or more. In a
+  normal genome these are germline runs of homozygosity. ClinCNV calls them correctly, but without a matched normal it
+  can not tell them from somatic LOH.
+- **About 8 per line are small gains and losses at loci that come back in other fibroblast lines** (for example chr17 at
+  41 Mb in 14 of 26 lines, chr1 at 120 Mb, the HLA region, chr19 at 43 Mb, chr7 at 142 Mb, chr8 at 12 Mb). These are
+  common germline CNVs, mostly in segmental duplications. The same loci explain about 3 calls per tumor (purple in
+  panel c); 2 of them overlap an array CNA as well.
+- **About 2 per line are other small gains and losses** at a cell fraction of 0.3 or more: private germline CNVs or noise.
+- **About 37 per line are low-level gains and losses** (cell fraction below 0.3) covering whole arms, median 21 Mb.
+
+All calls at 0.3 or more cover 1.2% of the genome per line (1.6% with 50 kb windows). The masked 100 kb run gave about the
+same as on-target only. Female cell lines also get
 subclonal chrX losses, which may be real (loss of one X is common in cultured cells). In the tumors, calls of this kind
 are the low-level calls that the arrays don't confirm. A change of 15-20% of cells is also below what the arrays can show,
 so some of them may be real, but the fibroblasts suggest most are noise from batch differences between samples.

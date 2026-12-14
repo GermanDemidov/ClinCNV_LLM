@@ -80,22 +80,28 @@ def fig1(out, tumors=None, header=None):
     ax.set_title("b  Calls in >= 30% of cells are right", fontsize=10, loc="left", weight="bold")
     ax.legend(fontsize=8, frameon=False, loc="upper right", ncol=2)
     style(ax)
-    # c: setups, calls per sample; tumor calls stacked as confirmed by the array (bottom) and not confirmed (top)
+    # c: setups, gain and loss calls per sample (autosomes, no copy-neutral LOH), split by germline_like_calls.py:
+    # tumor calls confirmed by the array and not likely germline (somatic), likely germline (in loci called in >= 2
+    # fibroblast lines), not confirmed; fibroblast calls likely germline and the rest (none confirmed: flat arrays)
     setups = ["on-target\nonly", "+ 100 kb\nmasked", "+ 50 kb\nunmasked"]
-    tum, fib = np.array([96, 99, 280]), np.array([88, 97, 186])
-    conf_frac = np.array([(7256 * 0.799 + 2325 * 0.783) / 9581, (7502 * 0.78 + 2356 * 0.80) / 9858,
-                          (20248 * 0.76 + 7795 * 0.69) / 28043])
-    conf = np.round(tum * conf_frac).astype(int)
+    t_som, t_germ, t_unc = np.array([74, 75, 204]), np.array([3, 4, 8]), np.array([18, 20, 69])
+    f_germ, f_rest = np.array([8, 8, 22]), np.array([39, 56, 131])
+    cnas = [47, 47, 47]  # array CNAs of 10+ targets found per tumor (score_tumor_only.py event recall)
+    GERM = "#8e7cc3"
     ax = axs[2]
     xs3 = np.arange(3)
-    ax.bar(xs3 - w / 2 - 0.01, conf, w, color=AQUA, label="tumor calls confirmed by the array")
-    ax.bar(xs3 - w / 2 - 0.01, tum - conf, w, bottom=conf, color="#a6e6d6", label="tumor calls not confirmed")
-    ax.bar(xs3 + w / 2 + 0.01, fib, w, color="#d7dadd", label="calls per fibroblast (flat array: none confirmed)")
+    xt, xf = xs3 - w / 2 - 0.01, xs3 + w / 2 + 0.01
+    ax.bar(xt, t_som, w, color=AQUA, label="tumor: confirmed by the array, somatic")
+    ax.bar(xt, t_germ, w, bottom=t_som, color=GERM, label="likely germline (recurrent in fibroblasts)")
+    ax.bar(xt, t_unc, w, bottom=t_som + t_germ, color="#a6e6d6", label="tumor: not confirmed")
+    ax.bar(xf, f_germ, w, color=GERM)
+    ax.bar(xf, f_rest, w, bottom=f_germ, color="#d7dadd", label="fibroblast: other calls (flat array)")
     for i in range(3):
-        ax.text(xs3[i] - w / 2 - 0.01, tum[i] + 5, f"{conf[i]}/{tum[i]}", ha="center", fontsize=7.5, color=INK)
+        ax.text(xt[i], t_som[i] / 2, f"{t_som[i]}\ncalls\non\n{cnas[i]}\nCNAs", ha="center", va="center",
+                fontsize=7, color="white", weight="bold")
     ax.set_xticks(xs3, setups)
     ax.set_ylim(0, 380)
-    ax.set_ylabel("ClinCNV calls per sample", fontsize=9)
+    ax.set_ylabel("ClinCNV gain and loss calls per sample", fontsize=9)
     ax.set_title("c  Off-target: masked 100 kb or none", fontsize=10, loc="left", weight="bold")
     ax.legend(fontsize=7.5, frameon=False, loc="upper left")
     style(ax)
