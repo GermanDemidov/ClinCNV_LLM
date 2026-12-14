@@ -92,7 +92,10 @@ point: in tumor-only mode they look diploid.
 ![Ploidy against karyotype](images/real_data_tumor_only_ploidy_vs_karyotype.png)
 
 **Rerunning with `--triploid`** moves near-triploid lines to a ploidy of about 3. Of the 26 rerun lines that the other
-tools agree are near-triploid, 25 get the right ploidy class (7 by default).
+tools agree are near-triploid, 25 get the right ploidy class (7 by default). The header advised the rerun for 23 of
+these 26, and 22 of those 23 get the right class. The plot shows every rerun line; the faded triangles are the 8 lines
+that were rerun for this benchmark without the header advising it (Hs 695T, TEN and NCI-H1184 among the near-triploid
+ones).
 
 ![--triploid reruns](images/real_data_tumor_only_triploid_reruns.png)
 

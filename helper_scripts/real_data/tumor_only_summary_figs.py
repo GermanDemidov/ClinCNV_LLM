@@ -150,8 +150,17 @@ def fig3(trip, out):
     xr = t.ref.values
     for x, a, b in zip(xr, t.default.values, t.triploid.values):
         ax.annotate("", (x, b), (x, a), arrowprops=dict(arrowstyle="-|>", color="#b0b0b0", lw=0.8, mutation_scale=7))
-    ax.scatter(xr, t.default, s=30, color=ORANGE, edgecolor="white", lw=1, zorder=3, label="default run")
-    ax.scatter(xr, t.triploid, s=30, color=BLUE, edgecolor="white", lw=1, zorder=3, label="rerun with --triploid")
+    # advised = ##Baseline likelihoods picked a 2/1 reading; the other reruns (near-triploid by ABSOLUTE or warned) are
+    # drawn faded, as triangles
+    pick = next(c for c in ("b6", "advice", "best") if c in t.columns)
+    adv = t[pick].fillna("").astype(str).str.startswith("2/1").values
+    for m, alpha, mk, sfx in ((adv, 1.0, "o", ""), (~adv, 0.35, "^", None)):
+        ax.scatter(xr[m], t.default.values[m], s=30, marker=mk, color=ORANGE, alpha=alpha, edgecolor="white", lw=1,
+                   zorder=3, label="default run" if sfx is not None else None)
+        ax.scatter(xr[m], t.triploid.values[m], s=30, marker=mk, color=BLUE, alpha=alpha, edgecolor="white", lw=1,
+                   zorder=3, label="rerun with --triploid" if sfx is not None else None)
+    ax.scatter([], [], s=30, marker="o", color=MUTED, label=f"advised to rerun as triploid ({adv.sum()})")
+    ax.scatter([], [], s=30, marker="^", color=MUTED, alpha=0.35, label=f"not advised ({(~adv).sum()})")
     ax.set_xlim(1.5, 4.6)
     ax.set_ylim(1.5, 4.6)
     ax.set_xlabel("ploidy by the other tools (median of ABSOLUTE, PICNIC and both PureCN runs)", fontsize=8.5)
