@@ -90,7 +90,7 @@ def fig1(out, tumors=None, header=None):
     xs3 = np.arange(3)
     ax.bar(xs3 - w / 2 - 0.01, conf, w, color=AQUA, label="tumor calls confirmed by the array")
     ax.bar(xs3 - w / 2 - 0.01, tum - conf, w, bottom=conf, color="#a6e6d6", label="tumor calls not confirmed")
-    ax.bar(xs3 + w / 2 + 0.01, fib, w, color="#9aa0a6", label="calls per fibroblast (flat array: none confirmed)")
+    ax.bar(xs3 + w / 2 + 0.01, fib, w, color="#d7dadd", label="calls per fibroblast (flat array: none confirmed)")
     for i in range(3):
         ax.text(xs3[i] - w / 2 - 0.01, tum[i] + 5, f"{conf[i]}/{tum[i]}", ha="center", fontsize=7.5, color=INK)
     ax.set_xticks(xs3, setups)

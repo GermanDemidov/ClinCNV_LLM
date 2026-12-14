@@ -12,8 +12,8 @@ served as the normal background (no matched normals).
 *(a) Share of array CNAs that ClinCNV finds, by CNA size in exome targets; solid lines count only CNAs confirmed by the
 exome coverage, dashed lines all array CNAs. (b) Share of ClinCNV calls confirmed by the array, by the fraction of cells
 that carry the call. (c) ClinCNV calls per tumor with three coverage setups, split into calls confirmed by the array
-(dark green, bottom) and not confirmed (light green, top), next to the calls per normal fibroblast line (grey; their
-arrays are flat, so none is confirmed). (d) One dot per cell line: ABSOLUTE's purity (x) against ClinCNV's main clone
+(dark green, bottom) and not confirmed (light green, top), next to the calls per normal fibroblast line (light grey:
+their arrays are flat, so none is confirmed). (d) One dot per cell line: ABSOLUTE's purity (x) against ClinCNV's main clone
 (y), with a small jitter because 66 cell lines sit at 1.0 / 1.0. (e) The three header lines of KYSE-30's `_cnvs.tsv`
 output; ClinCNV's advice is highlighted and the blue notes explain each line.*
 
