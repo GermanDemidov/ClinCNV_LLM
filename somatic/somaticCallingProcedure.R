@@ -381,6 +381,8 @@ somaticCalling <- function(matrixOfLogFold) {
                 # per SNV and favoured subclonal LOH.
                 numberOfDistinctBAFs <- sapply(whichPUsedForAllStates, function(expectedBAFs) {length(unique(expectedBAFs))})
                 matrixOfBAFLikeliks[assignedPositions,] = -2 * log(sumsOfLikeliks / rep(numberOfDistinctBAFs, each=length(assignedPositions)))
+                # the evidence of a single SNV is capped (bafLikelihoodCap, relative to its best state)
+                matrixOfBAFLikeliks[assignedPositions,] = capBafLikelihoods(matrixOfBAFLikeliks[assignedPositions,,drop=F])
               }
               #for (i in 1:nrow(bAlleleFreqsTumorToy)) {
               #  closestBedRegion = closestBedRegionsToy[i]

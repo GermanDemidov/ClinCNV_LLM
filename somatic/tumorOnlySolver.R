@@ -301,6 +301,8 @@ for (sam_no in 1:ncol(coverage.normalised)) {
   if (!is.null(opt$bafFolder) & file.exists(paste0(opt$bafFolder, "/", sample_name, ".tsv"))) {
     baf_file = read.table(paste0(opt$bafFolder, "/", sample_name, ".tsv"), stringsAsFactors=F, sep="\t")
     baf_file[,5] = as.numeric(baf_file[,5])
+    # SNVs closer than bafMinDistance are not independent: one (the deepest) per cluster
+    baf_file = thinBafSites(baf_file)
     proportion_homozygous_high = c()
     proportion_homozygous_low = c()
     proportion_heterozygous = c(0.48)
@@ -551,6 +553,8 @@ for (sam_no in 1:ncol(coverage.normalised)) {
             total_probability = -2 * log(total_probability)
             actual_likeliks_to_add_chr[, column] = total_probability
           }
+          # the evidence of a single SNV is capped (bafLikelihoodCap, relative to its best state)
+          actual_likeliks_to_add_chr = capBafLikelihoods(actual_likeliks_to_add_chr)
           
           
           if (is.numeric(globalBed[,2]) & is.numeric(globalBed[,3]) & is.numeric(baf_from_chr[,2])) {

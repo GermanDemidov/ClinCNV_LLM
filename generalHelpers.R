@@ -1698,3 +1698,35 @@ createMissingBafFiles <- function(bafFolder, pairs = NULL, samples = NULL, allSa
   })
   invisible(sum(unlist(results)))
 }
+
+# General rules for B-allele frequencies (all modes):
+# - SNVs closer than bafMinDistance bp to each other are read from the same DNA fragments, so
+#   they are not independent evidence (and dense clusters of SNVs are mostly paralogous
+#   sequence). Every cluster of SNVs (gaps < bafMinDistance) is reduced to its deepest SNV.
+# - The evidence of a single SNV is capped: its -2 log-likelihood in any state is at most
+#   2 * bafLikelihoodCap above its best state (bafLikelihoodCap in log units), so a few extreme
+#   SNVs can not make an event on their own.
+bafMinDistance = 250
+bafLikelihoodCap = 10
+thinBafSites <- function(bafs, minDistance = bafMinDistance, chrColumn = 1, posColumn = 2, depthColumn = 6) {
+  if (is.null(bafs) || nrow(bafs) < 2 || minDistance <= 0) return(bafs)
+  ord = order(as.character(bafs[,chrColumn]), as.numeric(bafs[,posColumn]))
+  bafs = bafs[ord,,drop=F]
+  chr = as.character(bafs[,chrColumn]); pos = as.numeric(bafs[,posColumn])
+  newCluster = c(TRUE, chr[-1] != chr[-length(chr)] | diff(pos) >= minDistance)
+  cluster = cumsum(newCluster)
+  depth = suppressWarnings(as.numeric(bafs[,depthColumn]))
+  depth[!is.finite(depth)] = -Inf
+  # deepest SNV of every cluster (first one on ties)
+  byDepth = order(cluster, -depth, seq_along(cluster))
+  keep = byDepth[!duplicated(cluster[byDepth])]
+  bafs[sort(keep),,drop=F]
+}
+capBafLikelihoods <- function(minusTwoLogLikeliks, cap = bafLikelihoodCap) {
+  if (is.null(minusTwoLogLikeliks) || length(minusTwoLogLikeliks) == 0) return(minusTwoLogLikeliks)
+  best = apply(minusTwoLogLikeliks, 1, min)
+  limit = matrix(best + 2 * cap, nrow = nrow(minusTwoLogLikeliks), ncol = ncol(minusTwoLogLikeliks))
+  over = minusTwoLogLikeliks > limit
+  minusTwoLogLikeliks[over] = limit[over]
+  minusTwoLogLikeliks
+}

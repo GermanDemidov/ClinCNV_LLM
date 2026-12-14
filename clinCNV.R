@@ -141,13 +141,13 @@ option_list = list(
               help="--mosaicism: fraction of the most variable regions of the cohort that are ignored [default %default]"),  
   
   make_option("--mosaicZ", type="double", default=5, 
-              help="--mosaicism: minimum deviation of a mosaic event in robust standard deviations, both within the sample and against the cohort [default %default]"),  
+              help="--mosaicism: evidence needed for a mosaic event in robust standard deviations, within the sample and against the cohort, from coverage, BAF or both combined [default %default]"),  
   
   make_option("--mosaicMaxChromosomes", type="integer", default=3, 
               help="--mosaicism: a sample with mosaic events on more chromosomes is reported as noisy [default %default]"),  
   
   make_option("--rohMinSNVs", type="integer", default=50, 
-              help="--mosaicism with BAF files: minimum number of SNVs in a run of homozygosity [default %default]"),  
+              help="--mosaicism with BAF files: minimum number of SNVs in a run of homozygosity, and of heterozygous SNVs in a mosaic copy-neutral LOH [default %default]"),  
   
   make_option("--minimumPurity", type="double", default=20, 
               help="minimum purity of the main tumor clone; a value <= 1 is a fraction (0.2), a value > 1 a percent (20) [default %default]"),  

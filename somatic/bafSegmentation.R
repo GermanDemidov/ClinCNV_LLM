@@ -85,6 +85,8 @@ returnBAlleleFreqs <- function(healthySampleName, tumorSampleName, folderBAF, be
     }
     if (length(indicesToRemove) > 0)
       healthySample = healthySample[-unique(indicesToRemove),]
+    # SNVs closer than bafMinDistance are not independent: one (the deepest) per cluster
+    healthySample = thinBafSites(healthySample)
     
     
     
