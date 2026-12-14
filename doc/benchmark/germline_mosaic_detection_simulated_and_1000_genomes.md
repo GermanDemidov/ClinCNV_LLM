@@ -93,6 +93,18 @@ In a mosaic loss, gain or copy-neutral LOH the heterozygous BAFs no longer form 
 
 ![HG01167 chr7 BAF density](images/mosaic_1000g_exome_HG01167_chr7_baf_density.png)
 
+False calls look different. A real event moves both halves of the heterozygous peak symmetrically away from 0.5; artefacts give a one-sided bump or a flat, smeared distribution:
+
+- HG00117 chr7:99-101 Mb, a false copy-neutral LOH of an intermediate version (before SNVs closer than 250 bp were counted once): the peak at 0.5 is intact, plus a separate bump at about 0.15 from the dense, reference-biased SNVs of the mucin repeats.
+- HG02634 chr14:104-107 Mb, a false copy-neutral LOH of an intermediate version (before SNVs in masked regions were left out): the immunoglobulin heavy-chain locus, rearranged in the cell line, gives a flat spread from 0.1 to 0.7 instead of two peaks.
+- Simulated sample GLO03 chr5 (low-depth outlier), the one false call on simulated data, a 15% loss from coverage only: one-sided shoulder, no symmetric split.
+
+![HG00117 chr7 false call](images/mosaic_false_HG00117_chr7_mucin_baf_density.png)
+
+![HG02634 chr14 false call](images/mosaic_false_HG02634_chr14_IGH_baf_density.png)
+
+![GLO03 chr5 false call](images/mosaic_false_sim_GLO03_chr5_baf_density.png)
+
 A sample without calls, for comparison:
 
 ![HG00123 whole sample](images/mosaic_1000g_exome_HG00123.png)
