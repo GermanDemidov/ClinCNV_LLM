@@ -175,27 +175,31 @@ def fig3(trip, out):
     plt.close(fig)
 
 def fig_purity(tumors, out):
-    """Purity of each cell line with ABSOLUTE: ClinCNV's main clone and ABSOLUTE, counted in purity bins."""
+    """Purity of each cell line with ABSOLUTE: ClinCNV's main clone against ABSOLUTE's purity, one dot per line.
+    Many lines sit exactly at (1, 1), so the dots get a small jitter and that point is labelled with its count."""
     t = pd.read_csv(tumors, sep="\t")
-    t = t[t.PURITY.notna()]
-    edges = [0, 0.8, 0.88, 0.95, 1.001]
-    labs = ["below 0.8", "0.8-0.88", "0.88-0.95", "0.95-1.0"]
-    a = np.histogram(t.PURITY, edges)[0]
-    c = np.histogram(t.clincnv_purity, edges)[0]
-    fig, ax = plt.subplots(figsize=(7, 3.2))
-    xs = np.arange(len(labs))
-    w = 0.38
-    for off, v, col, lab in ((-w / 2 - 0.01, a, MUTED, "ABSOLUTE (SNP6 array)"),
-                             (w / 2 + 0.01, c, BLUE, "ClinCNV main clone (exome, tumor-only)")):
-        ax.bar(xs + off, v, w, color=col, label=lab)
-        for x, n in zip(xs + off, v):
-            ax.text(x, n + 1.5, str(n), ha="center", fontsize=8, color=INK)
-    ax.set_xticks(xs, labs)
-    ax.set_xlabel("purity (fraction of cells in the main clone)", fontsize=8.5)
-    ax.set_ylabel(f"cell lines (of {len(t)})", fontsize=8.5)
-    ax.set_ylim(0, len(t) + 12)
-    ax.legend(fontsize=8, frameon=False, loc="upper left")
+    t = t[t.PURITY.notna() & t.clincnv_purity.notna()].reset_index(drop=True)
+    rng = np.random.default_rng(1)
+    jx, jy = rng.uniform(-0.004, 0.004, len(t)), rng.uniform(-0.004, 0.004, len(t))
+    fig, ax = plt.subplots(figsize=(4.8, 4.6))
+    ax.plot([0.65, 1.02], [0.65, 1.02], color="#cccccc", lw=0.8, zorder=1)
+    ax.scatter(t.PURITY + jx, t.clincnv_purity + jy, s=22, color=BLUE, alpha=0.6, edgecolor="white", lw=0.6, zorder=3)
+    n11 = ((t.PURITY >= 0.995) & (t.clincnv_purity >= 0.995)).sum()
+    ax.annotate(f"{n11} cell lines at 1.0 / 1.0", (0.998, 0.995), (0.80, 0.955), fontsize=8, color=INK, va="center",
+                arrowprops=dict(arrowstyle="-", color="#999999", lw=0.6))
+    low = t[t.clincnv_purity < 0.88].sort_values("clincnv_purity", ascending=False)
+    last = 9.0
+    for r in low.itertuples():
+        y = min(r.clincnv_purity, last - 0.013)
+        last = y
+        ax.text(min(r.PURITY, 0.982) - 0.008, y, r.cell_line, fontsize=7, color=MUTED, ha="right", va="center")
+    ax.set_xlim(0.65, 1.02)
+    ax.set_ylim(0.65, 1.02)
+    ax.set_xlabel("purity by ABSOLUTE (SNP6 array)", fontsize=8.5)
+    ax.set_ylabel("ClinCNV main clone (exome, tumor-only)", fontsize=8.5)
+    ax.set_title(f"Purity of {len(t)} cell lines", fontsize=10, loc="left")
     style(ax)
+    ax.grid(color=GRID, lw=0.6)
     fig.savefig(os.path.join(out, "real_data_tumor_only_purity.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
 

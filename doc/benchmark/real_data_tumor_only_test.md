@@ -27,7 +27,9 @@ setups, and the share of loss calls confirmed.*
 
   ![Purity](images/real_data_tumor_only_purity.png)
 
-  *Number of cell lines per purity bin, ABSOLUTE (grey) and ClinCNV's main clone (blue).*
+  *One dot per cell line: ABSOLUTE's purity (x) against ClinCNV's main clone (y), with a small jitter because 66 cell
+  lines sit at 1.0 / 1.0. Four of the five cell lines below 0.88 (MOLM-16, NB-4, SIG-M5, SW579) are polyploid by
+  karyotype or by the other tools; without a matched normal ClinCNV explains part of their genome as a second clone.*
 
 - **Ploidy needs a look at the header.** ClinCNV picks the right "2 copies" level for near-diploid tumors. In
   near-triploid tumors the default run often reads 3 copies as 2. The output header now tells you when this happened
