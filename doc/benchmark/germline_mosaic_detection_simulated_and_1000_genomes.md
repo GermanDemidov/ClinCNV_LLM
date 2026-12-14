@@ -51,59 +51,58 @@ All calls (all `PASS`). The copy number and cell fraction come from the coverage
 | NA20769 | whole chrX loss | 1.77 | 23% / 26% | 16.7 / 4.7 | 6.8 / - | real; the woman with the lowest chrX coverage of the cohort; found by coverage and BAF together |
 | HG01167 | chr7:114-135 Mb loss | 1.82 | 18% / 18% | 8.8 / 6.5 | 2.8 / 0.8 | uncertain: the BAF density looks split, but the BAF z-scores are low |
 
-("-": not computed; for whole chromosomes there are too few blocks of that many SNVs elsewhere in the sample.) The two other samples with BAFs (HG00117, HG00123) have no calls. No sample was flagged as noisy. Two whole-chr12 gains in 9% and 6.5% of the cells (HG03455, HG00133), reported by an earlier version, are below the 10% minimum and are no longer reported (their plots are kept below).
+("-": not computed; for whole chromosomes there are too few blocks of that many SNVs elsewhere in the sample.) The two other samples with BAFs (HG00117, HG00123) have no calls. No sample was flagged as noisy. Two whole-chr12 gains in 9% and 6.5% of the cells (HG03455, HG00133), reported by an earlier version, are below the 10% minimum and are no longer reported.
 
 The women of this cohort lose chrX in culture quite often, so the coverage of chrX varies much between the women and `z_cohort` is low (3.0 and 4.8) even for clear losses. Coverage alone (both z-scores at least 5) would miss both chrX losses; together with the BAF (both signals at least 2, combined (coverage + BAF) / sqrt(2) at least 5) they are found.
 
-Whole-sample view of HG02634 and the zoomed views of each call (black line: running median of the copy number; lower panel: BAF, heterozygous SNVs around 0.5; shaded: calls, darker: ROH). In a real mosaic loss or gain the heterozygous BAFs split into two bands around 0.5. At 10-20% of the cells the split is small, about 0.03-0.05, so the BAF cell fraction is more useful as a number than to the eye.
+For every sample with a call: the whole-sample view (black line: running median of the copy number; lower panel: BAF, heterozygous SNVs around 0.5; shaded: calls, darker: ROH), followed by two densities for each call.
+
+- **Left, BAF density.** In a mosaic loss, gain or copy-neutral LOH the heterozygous BAFs no longer form one peak at 0.5 but two peaks at 0.5 ± delta. With 10-40% of the cells the two peaks are close together, so the density uses a bandwidth chosen for small structure (Sheather-Jones, R `bw.SJ`). Heterozygous SNVs with depth at least 20; dotted lines: the BAFs expected for the call.
+- **Right, copy-number density** of the regions (as in the ClinCNV coverage track, capped at 4); dotted line: the copy number of the call.
+- Coloured line: inside the call (loss red, gain blue, copy-neutral LOH orange). Thick light grey line: the rest of the same chromosome, or all other autosomes when the call covers (nearly) the whole chromosome. The numbers in the legend are SNVs (left) and regions (right).
+
+Made with `helper_scripts/real_data/plot_mosaic_densities.R` (benchmarking helper, not part of ClinCNV).
+
+**HG02634**, chr11 gain in 40% of the cells: clear two BAF peaks, copy number shifted right.
 
 ![HG02634 whole sample](images/mosaic_1000g_exome_HG02634.png)
 
-![HG02634 chr11](images/mosaic_1000g_exome_HG02634_chr11.png)
+<img src="images/mosaic_1000g_exome_HG02634_chr11_densities.png" alt="HG02634 chr11 densities: gain" width="70%">
 
-![HG03521 chr20](images/mosaic_1000g_exome_HG03521_chr20.png)
+**HG03521**, 20q loss in 13% of the cells: a broadened, shouldered BAF peak rather than two separate peaks, as expected at this fraction; copy number shifted left.
+
+![HG03521 whole sample](images/mosaic_1000g_exome_HG03521.png)
+
+<img src="images/mosaic_1000g_exome_HG03521_chr20_densities.png" alt="HG03521 chr20 densities: loss" width="70%">
+
+**HG00732**, whole chrX loss in 15% of the cells: two BAF peaks.
 
 ![HG00732 whole sample](images/mosaic_1000g_exome_HG00732.png)
 
-![HG00732 chrX](images/mosaic_1000g_exome_HG00732_chrX.png)
+<img src="images/mosaic_1000g_exome_HG00732_chrX_densities.png" alt="HG00732 chrX densities: loss" width="70%">
 
-![NA20769 chrX](images/mosaic_1000g_exome_NA20769_chrX.png)
+**NA20769**, whole chrX loss in 23% of the cells: shouldered BAF peak.
 
-![HG03455 chr12](images/mosaic_1000g_exome_HG03455_chr12.png)
+![NA20769 whole sample](images/mosaic_1000g_exome_NA20769.png)
 
-![HG00133 chr12](images/mosaic_1000g_exome_HG00133_chr12.png)
+<img src="images/mosaic_1000g_exome_NA20769_chrX_densities.png" alt="NA20769 chrX densities: loss" width="70%">
 
-![HG01167 chr7](images/mosaic_1000g_exome_HG01167_chr7.png)
+**HG01167**, chr7q loss in 18% of the cells: the BAF density also looks split, but with only about 130 SNVs, and the BAF z-scores against the sample and the cohort (2.8 and 0.8) stay low, so this call remains uncertain rather than clearly false.
 
-### BAF densities: the split of the heterozygous peak
+![HG01167 whole sample](images/mosaic_1000g_exome_HG01167.png)
 
-In a mosaic loss, gain or copy-neutral LOH the heterozygous BAFs no longer form one peak at 0.5 but two peaks at 0.5 ± delta. With 10-40% of the cells the two peaks are close together, so they are easiest to see in a density with a bandwidth chosen for small structure (Sheather-Jones, R `bw.SJ`). Coloured line: heterozygous SNVs (depth at least 20) inside the call; thick grey line: the rest of the same chromosome, or all other autosomes when the call covers the whole chromosome. Made with `helper_scripts/real_data/plot_mosaic_baf_density.R` (benchmarking helper, not part of ClinCNV).
+<img src="images/mosaic_1000g_exome_HG01167_chr7_densities.png" alt="HG01167 chr7 densities: loss" width="70%">
 
-- HG02634 chr11 (gain, 40%) and HG00732 chrX (loss, 15%): clear two peaks.
-- HG03521 20q (loss, 13%) and NA20769 chrX (loss, 23%): a broadened, shouldered peak rather than two separate peaks, as expected at these fractions and SNV counts.
-- HG01167 chr7q (loss, 18%): the density also looks split, with only 130 SNVs. The BAF z-scores against the sample and the cohort (2.8 and 0.8) stay low, so this call remains uncertain rather than clearly false.
+### False calls in the densities
 
-![HG02634 chr11 BAF density](images/mosaic_1000g_exome_HG02634_chr11_baf_density.png)
-
-![HG00732 chrX BAF density](images/mosaic_1000g_exome_HG00732_chrX_baf_density.png)
-
-![HG03521 chr20 BAF density](images/mosaic_1000g_exome_HG03521_chr20_baf_density.png)
-
-![NA20769 chrX BAF density](images/mosaic_1000g_exome_NA20769_chrX_baf_density.png)
-
-![HG01167 chr7 BAF density](images/mosaic_1000g_exome_HG01167_chr7_baf_density.png)
-
-False calls look different. A real event moves both halves of the heterozygous peak symmetrically away from 0.5; artefacts give a one-sided bump or a flat, smeared distribution:
+False calls look different. A real event moves both halves of the heterozygous peak symmetrically away from 0.5; artefacts give a one-sided bump or a flat, smeared distribution (left to right, top to bottom):
 
 - HG00117 chr7:99-101 Mb, a false copy-neutral LOH of an intermediate version (before SNVs closer than 250 bp were counted once): the peak at 0.5 is intact, plus a separate bump at about 0.15 from the dense, reference-biased SNVs of the mucin repeats.
 - HG02634 chr14:104-107 Mb, a false copy-neutral LOH of an intermediate version (before SNVs in masked regions were left out): the immunoglobulin heavy-chain locus, rearranged in the cell line, gives a flat spread from 0.1 to 0.7 instead of two peaks.
-- Simulated sample GLO03 chr5 (low-depth outlier), the one false call on simulated data, a 15% loss from coverage only: one-sided shoulder, no symmetric split.
+- Simulated sample GLO03 chr5 (low-depth outlier), the one false call on simulated data, a 15% loss from coverage only: one-sided BAF shoulder, no symmetric split, and only a small shift of the copy number.
 
-![HG00117 chr7 false call](images/mosaic_false_HG00117_chr7_mucin_baf_density.png)
-
-![HG02634 chr14 false call](images/mosaic_false_HG02634_chr14_IGH_baf_density.png)
-
-![GLO03 chr5 false call](images/mosaic_false_sim_GLO03_chr5_baf_density.png)
+<img src="images/mosaic_false_HG00117_chr7_mucin_densities.png" alt="HG00117 chr7 false call" width="49%"> <img src="images/mosaic_false_HG02634_chr14_IGH_densities.png" alt="HG02634 chr14 false call" width="49%">
+<img src="images/mosaic_false_sim_GLO03_chr5_densities.png" alt="GLO03 chr5 false call" width="49%">
 
 A sample without calls, for comparison:
 
