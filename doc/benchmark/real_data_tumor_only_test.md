@@ -11,8 +11,11 @@ served as the normal background (no matched normals).
 
 *(a) Share of array CNAs that ClinCNV finds, by CNA size in exome targets; solid lines count only CNAs confirmed by the
 exome coverage, dashed lines all array CNAs. (b) Share of ClinCNV calls confirmed by the array, by the fraction of cells
-that carry the call. (c) ClinCNV calls per tumor (green) and per normal fibroblast line (grey) with three coverage
-setups, and the share of loss calls confirmed.*
+that carry the call. (c) ClinCNV calls per tumor with three coverage setups, split into calls confirmed by the array
+(dark green, bottom) and not confirmed (light green, top), next to the calls per normal fibroblast line (light grey:
+their arrays are flat, so none is confirmed). (d) One dot per cell line: ABSOLUTE's purity (x) against ClinCNV's main clone
+(y), with a small jitter because 66 cell lines sit at 1.0 / 1.0. (e) The three header lines of KYSE-30's `_cnvs.tsv`
+output; ClinCNV's advice is highlighted and the blue notes explain each line.*
 
 - **Large CNAs are found reliably (a).** ClinCNV finds **98% of gains and 90% of losses** that span more than 300 exome
   targets (about an arm or more), and 88% and 82% of those spanning 100-300 targets. Over the whole genome it gets the
@@ -21,27 +24,17 @@ setups, and the share of loss calls confirmed.*
   array. Calls in fewer cells are mostly noise: the flat fibroblasts get them too.
 - **On-target coverage is enough (c).** Adding 100 kb off-target windows with known CNV regions masked gives the same
   result. Unmasked 50 kb windows triple the number of calls without finding more CNAs.
-- **Purity is right.** Cell lines are nearly pure, and ClinCNV finds a main clone at 0.95-1.0 in 94 of the 99 cell lines
-  with an ABSOLUTE estimate (ABSOLUTE: 96 of 99, the rest 0.90-0.93). In 5 cell lines ClinCNV puts the main clone at
-  0.72-0.88, so a much lower purity in a cell line or a pure sample is worth a look.
-
-  ![Purity](images/real_data_tumor_only_purity.png)
-
-  *One dot per cell line: ABSOLUTE's purity (x) against ClinCNV's main clone (y), with a small jitter because 66 cell
-  lines sit at 1.0 / 1.0. Four of the five cell lines below 0.88 (MOLM-16, NB-4, SIG-M5, SW579) are polyploid by
-  karyotype or by the other tools; without a matched normal ClinCNV explains part of their genome as a second clone.*
-
-- **Ploidy needs a look at the header.** ClinCNV picks the right "2 copies" level for near-diploid tumors. In
-  near-triploid tumors the default run often reads 3 copies as 2. The output header now tells you when this happened
-  for 23 of 27 near-triploid cell lines, and rerunning with `--triploid` fixes almost every such tumor (see [Ploidy](#ploidy-which-level-is-2-copies)).
-  Here is what the header of such a tumor looks like (KYSE-30, near-triploid by karyotype and ABSOLUTE):
-
-  ![Header example](images/real_data_tumor_only_header_example.png)
-
-  *The three header lines of KYSE-30's `_cnvs.tsv` output, with ClinCNV's advice highlighted. The blue notes explain each line.
-  `##WGD evidence` would end with "whole genome duplication is suspected, try to rerun with WGD flag!" if it suspected
-  a doubled genome; here its criteria are not met. Both other lines advise `--triploid`. Rerun with it, KYSE-30 goes
-  from ploidy 2.05 to 3.02 (karyotype 3.04).*
+- **Purity is right (d).** Cell lines are nearly pure, and ClinCNV finds a main clone at 0.95-1.0 in 94 of the 99 cell
+  lines with an ABSOLUTE estimate (ABSOLUTE: 96 of 99, the rest 0.90-0.93). Four of the five cell lines below 0.88
+  (MOLM-16, NB-4, SIG-M5, SW579) are polyploid by karyotype or by the other tools; without a matched normal ClinCNV
+  explains part of their genome as a second clone.
+- **Ploidy needs a look at the header (e).** ClinCNV picks the right "2 copies" level for near-diploid tumors. In
+  near-triploid tumors the default run often reads 3 copies as 2. The output header tells you when this happened for
+  23 of 27 near-triploid cell lines, and rerunning with `--triploid` fixes almost every such tumor (see
+  [Ploidy](#ploidy-which-level-is-2-copies)). In KYSE-30 (near-triploid by karyotype and ABSOLUTE) both
+  `##Triploid evidence` and `##Baseline likelihoods` advise `--triploid`; rerun with it, KYSE-30 goes from ploidy 2.05
+  to 3.02 (karyotype 3.04). `##WGD evidence` would end with "whole genome duplication is suspected, try to rerun with
+  WGD flag!" if it suspected a doubled genome; here its criteria are not met.
 
 ## Tips for tumor-only calling
 
@@ -466,7 +459,7 @@ Against all 48 cell lines with `--triploid` reruns:
 
 ## Whole genome doubling hint
 
-The `##WGD evidence` header line (first line of the [header example](#what-to-expect)) reports the Bielski criterion:
+The `##WGD evidence` header line (first line in [panel e](#what-to-expect)) reports the Bielski criterion:
 major copy number >= 2 on more than half of the autosomes, counted from clonal calls only (cell fraction >= 0.8). It
 also reports the LOH fraction and the ploidy. ABSOLUTE found at least one genome doubling in 50 of the 99 cell lines.
 How often the criterion was met:
