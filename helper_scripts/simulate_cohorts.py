@@ -25,6 +25,16 @@ Model (kept as simple as possible):
     haplotype with probability 1/2. --het-balance scales het alt fractions
     (0.5 = no reference bias; real data is closer to 0.48).
 
+  * mosaic events (germline cohort, --mosaic-samples): large events in a
+    fraction f of the cells: one-copy loss (CN 2 - f), one-copy gain (CN 2 + f)
+    or copy-neutral LOH (haplotypes 1 + f and 1 - f), whole arms or 250+
+    targets. --roh-samples adds long runs of homozygosity (copy-neutral LOH in
+    all cells, as in consanguineous individuals). Both use their own random
+    stream, so the rest of the cohort does not change.
+  * germline BAFs (--germline-bafs): germline/bafs/<sample>.tsv with all
+    genotypes a germline VCF would contain (heterozygous and homozygous-alt
+    SNVs, no homozygous-reference sites), from a separate random stream.
+
 Outputs (under --out):
   bed.bed
   germline/normal.cov, germline/truth_samples.tsv, germline/truth_cnvs.tsv
@@ -130,6 +140,7 @@ def simulate_offtarget(sample, depth, eff, nearest, bin_len, read_len, rng):
 # ---------------------------------------------------------- utilities ----
 
 ARM = None  # per-target arm id, set in main(); segments never cross a centromere
+CHROM_IDX = None
 
 
 def pick_segment(free, chrom_idx, chroms_allowed, length, rng, tries=200):
@@ -564,6 +575,71 @@ def write_baf(path, sample, germline, snvs, chroms, starts, depth, rng, het_bala
                 chroms[i], pos, pos, chroms[i], pos, alt[k] / dp[k], dp[k]))
 
 
+def write_germline_baf(path, sample, snvs, chroms, starts, depth, rng, het_balance=0.5):
+    """BAF file of a germline sample as baf_extractor.py --all-genotypes writes it from a
+    germline VCF: heterozygous and homozygous-alt SNVs. A site whose alt haplotype is
+    lost in all cells (ROH, deletion) is homozygous-reference and not in a VCF."""
+    idx, het, alt_on_A = snvs
+    a, b = sample.hapA[idx], sample.hapB[idx]
+    tot = a + b
+    alt_copies = np.where(het, np.where(alt_on_A, a, b), tot)
+    keep = (tot > 0) & (alt_copies > 1e-9)
+    frac = alt_copies / np.where(tot > 0, tot, 1)
+    frac = np.where(het & (frac < 1 - 1e-9), 2 * het_balance * frac, frac)
+    frac = np.clip(frac, 0.0, 1.0)
+    dp = rng.poisson(depth * tot / 2.0)
+    alt = rng.binomial(dp, frac)
+    with open(path, "w") as fh:
+        for k in np.where(keep & (dp > 0))[0]:
+            i = idx[k]
+            pos = starts[i] + TARGET_LEN // 2
+            fh.write("%s\t%d\t%d\t%s_%d\t%.4f\t%d\n" % (
+                chroms[i], pos, pos, chroms[i], pos, alt[k] / dp[k], dp[k]))
+
+
+def add_mosaic_events(samples, rng, args):
+    """Large mosaic events (--mosaic-samples) and long ROH (--roh-samples) on the first
+    samples of a germline cohort. Mosaic samples come first, then ROH samples."""
+    arm_ids = [a for a in sorted(ARM_TARGETS) if len(ARM_TARGETS[a]) >= args.mosaic_min_targets]
+    fractions = [float(x) for x in args.mosaic_fractions.split(",")]
+    for j, s in enumerate(samples[:args.mosaic_samples]):
+        n_events = 1 + int(rng.integers(2))
+        for e in range(n_events):
+            kind = ["loss", "gain", "cnloh"][int(rng.integers(3))]
+            f = fractions[(j * 2 + e) % len(fractions)]
+            for _ in range(50):
+                a = arm_ids[int(rng.integers(len(arm_ids)))]
+                idx = ARM_TARGETS[a]
+                if rng.random() < 0.4:
+                    seg = idx
+                else:
+                    length = int(rng.integers(args.mosaic_min_targets, len(idx) + 1))
+                    first = int(rng.integers(0, len(idx) - length + 1))
+                    seg = idx[first:first + length]
+                if s.free[seg].all():
+                    break
+            else:
+                continue
+            s.free[seg] = False
+            if kind == "loss":
+                s.hapB[seg] = 1 - f
+                s.events.append(("mosaic", seg, 1, 0, f, 0))
+            elif kind == "gain":
+                s.hapA[seg] = 1 + f
+                s.events.append(("mosaic", seg, 2, 1, f, 0))
+            else:
+                s.hapA[seg], s.hapB[seg] = 1 + f, 1 - f
+                s.events.append(("mosaic", seg, 2, 0, f, 0))
+    for s in samples[args.mosaic_samples:args.mosaic_samples + args.roh_samples]:
+        for _ in range(1 + int(rng.integers(4))):
+            length = int(rng.integers(args.roh_min_targets, 3 * args.roh_min_targets))
+            seg = pick_segment(s.free, CHROM_IDX, AUTOSOMES, length, rng)
+            if seg is None:
+                continue
+            s.hapA[seg], s.hapB[seg] = 2, 0
+            s.events.append(("roh", seg, 2, 0, 1.0, 0))
+
+
 def write_truth(folder, chroms, starts, ends, rows, samples_rows):
     with open(os.path.join(folder, "truth_samples.tsv"), "w") as fh:
         fh.write("sample\tsex\tpurity\tn_clones\tcell_fractions\tpaired_normal\twgd\ttriploid\n")
@@ -705,6 +781,17 @@ def main():
     ap.add_argument("--tumor-batch-sd", type=float, default=0.0,
                     help="somatic cohorts: one per-target log-efficiency profile shared by all tumors "
                          "(e.g. FFPE vs blood), sd of that profile")
+    ap.add_argument("--mosaic-samples", type=int, default=0,
+                    help="germline cohort: the first N samples get 1-2 large mosaic events "
+                         "(loss, gain or copy-neutral LOH, whole arm or >= --mosaic-min-targets targets)")
+    ap.add_argument("--mosaic-fractions", default="0.1,0.2,0.3,0.5",
+                    help="cell fractions of the mosaic events, used in turn")
+    ap.add_argument("--mosaic-min-targets", type=int, default=250)
+    ap.add_argument("--roh-samples", type=int, default=0,
+                    help="germline cohort: the next N samples get 1-4 long runs of homozygosity")
+    ap.add_argument("--roh-min-targets", type=int, default=150)
+    ap.add_argument("--germline-bafs", action="store_true",
+                    help="germline cohort: write germline/bafs/<sample>.tsv (het and hom-alt SNVs)")
     args = ap.parse_args()
 
     rng = np.random.default_rng(args.seed)
@@ -755,6 +842,10 @@ def main():
         d = os.path.join(args.out, "germline")
         os.makedirs(d, exist_ok=True)
         samples = [new_germline("GL%02d" % i, chroms, chrom_idx, rng) for i in range(1, args.n + 1)]
+        if args.mosaic_samples > 0 or args.roh_samples > 0:
+            global CHROM_IDX
+            CHROM_IDX = chrom_idx
+            add_mosaic_events(samples, np.random.default_rng([args.seed, 29]), args)
         if args.germline_noise_factors > 0:
             # same model as the somatic noise (sd --somatic-noise-sd), own random stream
             covs, _ = noisy_somatic_coverage(samples, [], efficiency, depth, args, d, 2,
@@ -764,6 +855,13 @@ def main():
         else:
             samples, covs = batched_germline(samples, chroms, chrom_idx, efficiency, depth, rng, args, d)
         write_cov(os.path.join(d, "normal.cov"), chroms, starts, ends, samples, covs)
+        if args.germline_bafs:
+            grng = np.random.default_rng([args.seed, 31])
+            os.makedirs(os.path.join(d, "bafs"), exist_ok=True)
+            for s in samples:
+                write_germline_baf(os.path.join(d, "bafs", s.name + ".tsv"), s, make_snvs(n, grng, args.snv_rate),
+                                   chroms, starts, float(grng.uniform(args.min_depth, args.max_depth)), grng,
+                                   args.het_balance)
         write_truth(d, chroms, starts, ends,
                     [(s.name, e) for s in samples for e in s.events],
                     [(s.name, s.sex, 0, 0, "", "", 0) for s in samples])

@@ -132,7 +132,22 @@ option_list = list(
               help="should calling of polymorphic regions be performed, YES = calling is performed, NO = no polymorphic calling (default), any other string = mCNVs taken from the file with that path (it must have at least 3 columns chrom-start-end)"),  
   
   make_option("--mosaicism", action="store_true", default=F, 
-              help="if mosaic calling should be performed"),  
+              help="germline: also detect large mosaic losses and gains (one copy at most), mosaic copy-neutral LOH and runs of homozygosity (with BAF files in --bafFolder); written to <sample>_mosaic.tsv and <sample>_ROH.tsv, the germline calls do not change"),  
+  
+  make_option("--mosaicMinRegions", type="integer", default=250, 
+              help="--mosaicism: minimum number of regions (on-target regions or bins) of a mosaic event [default %default]"),  
+  
+  make_option("--mosaicMaskVariable", type="double", default=0.1, 
+              help="--mosaicism: fraction of the most variable regions of the cohort that are ignored [default %default]"),  
+  
+  make_option("--mosaicZ", type="double", default=5, 
+              help="--mosaicism: minimum deviation of a mosaic event in robust standard deviations, both within the sample and against the cohort [default %default]"),  
+  
+  make_option("--mosaicMaxChromosomes", type="integer", default=3, 
+              help="--mosaicism: a sample with mosaic events on more chromosomes is reported as noisy [default %default]"),  
+  
+  make_option("--rohMinSNVs", type="integer", default=50, 
+              help="--mosaicism with BAF files: minimum number of SNVs in a run of homozygosity [default %default]"),  
   
   make_option("--minimumPurity", type="double", default=20, 
               help="minimum purity of the main tumor clone; a value <= 1 is a fraction (0.2), a value > 1 a percent (20) [default %default]"),  
@@ -327,7 +342,7 @@ if (opt$polymorphicCalling == "YES") {
 }
 
 if (opt$mosaicism) {
-  print("You suspect your samples to be mosaic - hmmm, we will check this out...(but the mosaic CN change should not be > 1 copy different from default")
+  print("Large mosaic events (one copy at most) and, with BAF files, runs of homozygosity are detected in addition to the germline calls.")
 }
 
 if (opt$onlyTumor) {
@@ -530,12 +545,13 @@ if (framework == "somatic") {
 
 # Samples without a BAF file (<sample>.tsv) in --bafFolder get one from their VCF in that folder,
 # if there is one (see createMissingBafFiles in generalHelpers.R); samples with neither have no BAFs
-if (!is.null(opt$bafFolder) & (framework == "somatic" | opt$onlyTumor)) {
+if (!is.null(opt$bafFolder) & (framework == "somatic" | opt$onlyTumor | (framework == "germline" & opt$mosaicism & is.null(opt$triosFile)))) {
   if (!dir.exists(opt$bafFolder)) {
     print(paste("--bafFolder", opt$bafFolder, "does not exist."))
     quit(status = 1)
   }
-  if (opt$onlyTumor) {
+  if (opt$onlyTumor | framework == "germline") {
+    # all genotypes: tumor-only models homozygous sites, germline ROH detection needs them
     createMissingBafFiles(opt$bafFolder, samples = if (!is.null(opt$normalSample)) opt$normalSample else colnames(normal),
                           allSampleNames = colnames(normal))
   } else {
@@ -597,7 +613,7 @@ if (opt$par != "NO" & (framework == "germline" | frameworkOff == "offtargetGerml
 }
 
 
-if (frameworkDataTypes == "covdepthBAF" & !opt$onlyTumor) {
+if (frameworkDataTypes == "covdepthBAF" & !opt$onlyTumor & framework == "somatic") {
   print(paste("We are reading BAF files. It may take time - especially if you have a lot of SNV positions.", Sys.time()))
   setwd(opt$folderWithScript)
   
