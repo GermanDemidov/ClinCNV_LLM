@@ -280,6 +280,13 @@ class BamCounting(Tmp):
         be.main(["tumor-only", "--panel", panel, "--tumor-bam", bam, "--out", out, "--somatic-vcf", somatic])
         self.assertEqual([(r[1], r[4], r[5]) for r in read_baf(os.path.join(self.d, "T1_to_somatic.tsv"))], [("1500", "1.0000", "25")])
 
+        # germline sample at the panel SNVs: all genotypes, like tumor-only, normal colour in the IGV track
+        out = os.path.join(self.d, "N1_panel.tsv")
+        be.main(["germline", "--panel", panel, "--bam", bam, "--out", out])
+        self.assertEqual([(r[1], r[4]) for r in read_baf(out)], [("300", "0.7500"), ("700", "0.0000"), ("1500", "1.0000")])
+        with open(os.path.join(self.d, "N1_panel_baf.igv")) as f:
+            self.assertIn("0,120,0", f.read())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -132,6 +132,13 @@ Germline:
 Rscript clinCNV.R --normal normal.cov --bed annotated.bed --out outputFolder --folderWithScript $PWD --numberOfThreads 4
 ```
 
+Germline with large mosaic events (losses and gains in a fraction of the cells), mosaic copy-neutral LOH and runs of homozygosity. Give BAF files of the whole cohort: the easiest way is again to put every sample's VCF into the `--bafFolder`; for exomes, BAFs counted in the BAM at common SNPs are better (`baf_extractor.py germline`). Step by step, with the recommended settings for exomes and genomes: [germline manual](doc/germline_CNV_analysis.md#mosaic-cnvs-mosaic-copy-neutral-loh-and-runs-of-homozygosity---mosaicism).
+
+```
+Rscript clinCNV.R --normal normal.cov --bed annotated.bed --out outputFolder --folderWithScript $PWD --numberOfThreads 4 \
+  --mosaicism --bafFolder /path/to/bafs --par "chrX:60001-2699520;chrX:154931044-155260560"
+```
+
 Tumor-normal pairs, with BAFs and off-target coverage. **The simplest way to get BAFs: copy (or link) the VCF or gVCF files of your samples into one folder and give it as `--bafFolder`.** ClinCNV makes the BAF files from them itself, no extra step needed. Name each file after its sample as in the coverage tables, with any suffix after `.`, `_` or `-`:
 
 ```
@@ -298,9 +305,12 @@ python3 helper_scripts/baf_extractor.py pair --normal-vcf $normal.vcf.gz --tumor
 # tumor-only: BAF of the tumor at a panel of common SNPs
 python3 helper_scripts/baf_extractor.py tumor-only --panel panels/common_snps_af0.01_GRCh38.tsv.gz --bed $bed \
     --tumor-bam $tumor.bam --out bafs/$tumor.tsv
+# germline --mosaicism: BAF of a germline sample at a panel of common SNPs (all genotypes)
+python3 helper_scripts/baf_extractor.py germline --panel panels/common_snps_af0.01_GRCh38.tsv.gz --bed $bed \
+    --bam $sample.bam --out bafs/$sample.tsv
 ```
 
-**Common SNP panel for tumor-only.** Build it once. [helper_scripts/build_snp_panels.sh](helper_scripts/build_snp_panels.sh) downloads (streams, nothing large is stored) GATK's af-only-gnomad sites VCFs, which hold the gnomAD allele frequencies for both builds, and keeps biallelic SNVs with population AF >= 0.01 on chr1-22 and X:
+**Common SNP panel for tumor-only and germline `--mosaicism`.** Build it once. [helper_scripts/build_snp_panels.sh](helper_scripts/build_snp_panels.sh) downloads (streams, nothing large is stored) GATK's af-only-gnomad sites VCFs, which hold the gnomAD allele frequencies for both builds, and keeps biallelic SNVs with population AF >= 0.01 on chr1-22 and X:
 
 ```
 helper_scripts/build_snp_panels.sh panels                   # genome-wide, ~70 MB per build
@@ -324,7 +334,7 @@ Defaults are in brackets. `Rscript clinCNV.R --help` prints the same list.
 | `--bedOfftarget` | GC-annotated off-target `.bed` file. |
 | `--pair` | Pairs file, `tumor,normal` per line [`pairs.txt`]. |
 | `--triosFile` | Trios file, `child,mother,father` per line. Switches to trio mode. |
-| `--bafFolder` | Folder with BAF `.tsv` files of tumors and normals, made with `helper_scripts/baf_extractor.py`. A sample without one but with a VCF/gVCF in the folder gets it automatically. |
+| `--bafFolder` | Folder with BAF `.tsv` files of tumors and normals (germline: only used with `--mosaicism`), made with `helper_scripts/baf_extractor.py`. A sample without one but with a VCF/gVCF in the folder gets it automatically. |
 | `--out` | Output folder [`./result/`]. |
 | `--colNum` | Column of the `.cov` files where the samples start [4]. |
 | `--folderWithScript` | Folder with `clinCNV.R` [current folder]. |
@@ -384,7 +394,7 @@ Defaults are in brackets. `Rscript clinCNV.R --help` prints the same list.
 
 ## Testing on simulated data
 
-[doc/simulation_testing.md](doc/simulation_testing.md) explains how to generate synthetic cohorts with a known truth and score ClinCNV against it. The current tumor-normal benchmark, including a comparison with the code before 2.0.0, is in [doc/benchmark](doc/benchmark/somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md); the germline `--denoise` (robust PCA) strength sweep is in [doc/benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md](doc/benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md). The weakest point is still small subclones: clones near the `--minimumClone` limit (0.15) and balanced subclonal gains are often missed.
+[doc/simulation_testing.md](doc/simulation_testing.md) explains how to generate synthetic cohorts with a known truth and score ClinCNV against it. The current tumor-normal benchmark, including a comparison with the code before 2.0.0, is in [doc/benchmark](doc/benchmark/somatic_benchmark_40_simulated_tumors_earliest_vs_current_version_tumor_normal_tumor_only_denoise.md); the germline `--denoise` (robust PCA) strength sweep is in [doc/benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md](doc/benchmark/germline_denoise_robust_pca_on_50_simulated_normals_noise_strength_sweep.md). Germline mosaic detection (`--mosaicism`) on simulated cohorts and 200 1000 Genomes exomes: [doc/benchmark/germline_mosaic_detection_simulated_and_1000_genomes.md](doc/benchmark/germline_mosaic_detection_simulated_and_1000_genomes.md). The weakest point is still small subclones: clones near the `--minimumClone` limit (0.15) and balanced subclonal gains are often missed.
 
 ## Citing ClinCNV
 

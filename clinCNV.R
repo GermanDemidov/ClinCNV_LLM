@@ -551,8 +551,9 @@ if (!is.null(opt$bafFolder) & (framework == "somatic" | opt$onlyTumor | (framewo
     quit(status = 1)
   }
   if (opt$onlyTumor | framework == "germline") {
-    # all genotypes: tumor-only models homozygous sites, germline ROH detection needs them
-    createMissingBafFiles(opt$bafFolder, samples = if (!is.null(opt$normalSample)) opt$normalSample else colnames(normal),
+    # all genotypes: tumor-only models homozygous sites, germline ROH detection needs them.
+    # Germline mosaic detection compares every sample with the BAFs of the whole cohort, so all are made.
+    createMissingBafFiles(opt$bafFolder, samples = if (!is.null(opt$normalSample) & framework != "germline") opt$normalSample else colnames(normal),
                           allSampleNames = colnames(normal))
   } else {
     pairsForBafFiles = pairs[,1:2]

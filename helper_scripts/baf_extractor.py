@@ -24,6 +24,8 @@ Modes:
                somatic) or, better, straight from the tumor BAM (--tumor-bam, needs pysam).
   tumor-only   BAF of a tumor at the sites of a panel of common germline SNPs, from the
                tumor BAM (recommended: also gives homozygous sites) or a tumor VCF.
+  germline     the same for a germline sample (ClinCNV germline --mosaicism: mosaic
+               copy-neutral LOH and runs of homozygosity need all genotypes).
   build-panel  panel of common biallelic SNVs (population AF >= --min-af) from a
                population sites VCF such as GATK's af-only-gnomad, optionally restricted
                to a target BED.
@@ -600,7 +602,15 @@ def run_pair(args) -> None:
             "--tumor-bam or a VCF that genotypes the normal's sites." % (tumor_out.n, len(sites)))
 
 
-def run_tumor_only(args) -> None:
+def run_germline_panel(args) -> None:
+    """Germline sample at panel SNVs, all genotypes (same as tumor-only, normal colour, no somatic SNVs)."""
+    if not args.tumor_vcf and not args.tumor_bam:
+        die("germline mode needs --bam or --vcf")
+    args.somatic_vcf = None
+    run_tumor_only(args, NORMAL_COLOR)
+
+
+def run_tumor_only(args, color: str = TUMOR_COLOR) -> None:
     if not args.tumor_vcf and not args.tumor_bam:
         die("tumor-only mode needs --tumor-vcf or --tumor-bam")
     panel = read_panel(args.panel)
@@ -614,7 +624,7 @@ def run_tumor_only(args) -> None:
     else:
         wanted = {(chrom_key(c), p): (r, a) for c, p, r, a in panel}
         counts, _ = read_counts_from_vcf(args.tumor_vcf, args.tumor_sample, "tumor", args, wanted)
-    writer = BafWriter(args.out, not args.no_igv, TUMOR_COLOR)
+    writer = BafWriter(args.out, not args.no_igv, color)
     for chrom, pos, ref, alt in panel:
         c = counts.get((chrom_key(chrom), pos))
         if enough_depth(c, args):
@@ -623,7 +633,7 @@ def run_tumor_only(args) -> None:
     write_somatic(args, args.out)
     if args.tumor_vcf and not args.tumor_bam:
         log("note: from a VCF only panel sites the caller reported are written; homozygous-reference "
-            "sites are usually missing. --tumor-bam gives all covered panel sites.")
+            "sites are usually missing. A BAM gives all covered panel sites.")
 
 
 def somatic_out_path(args, tumor_out: str) -> str:
@@ -848,6 +858,20 @@ def build_parser() -> argparse.ArgumentParser:
     add_somatic_options(p)
     p.set_defaults(func=run_tumor_only)
 
+    p = sub.add_parser("germline", help="BAF of a germline sample at the SNVs of a common-SNP panel, all genotypes "
+                       "(for --mosaicism: mosaic copy-neutral LOH and runs of homozygosity)")
+    p.add_argument("--panel", required=True, help="panel from build-panel (TSV) or any sites VCF")
+    p.add_argument("--bam", dest="tumor_bam", metavar="BAM", help="BAM/CRAM of the sample (recommended)")
+    p.add_argument("--vcf", dest="tumor_vcf", metavar="VCF", help="VCF of the sample (only reported sites can be written)")
+    p.add_argument("--sample", dest="tumor_sample", metavar="SAMPLE", help="sample column of the VCF")
+    p.add_argument("--out", required=True, help="output <sample>.tsv")
+    p.add_argument("--bed", help="use only panel SNVs in these target regions")
+    p.add_argument("--padding", type=int, default=100, help="padding around BED regions [100]")
+    add_count_options(p)
+    add_filter_options(p, qual=False)
+    add_bam_options(p)
+    p.set_defaults(func=run_germline_panel)
+
     p = sub.add_parser("build-panel", help="panel of common biallelic SNVs from a population sites VCF")
     p.add_argument("--vcf", required=True, help="e.g. af-only-gnomad.hg38.vcf.gz, 1000 Genomes sites, dbSNP; - for stdin")
     p.add_argument("--out", required=True, help="output TSV (.gz to compress)")
@@ -865,7 +889,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def legacy_argv(argv: List[str]) -> List[str]:
     """1.x call: baf_extractor.py input.vcf output.tsv minQual"""
-    if len(argv) == 3 and argv[0] not in ("vcf", "pair", "tumor-only", "build-panel") and not argv[0].startswith("-"):
+    if len(argv) == 3 and argv[0] not in ("vcf", "pair", "tumor-only", "germline", "build-panel") and not argv[0].startswith("-"):
         log("1.x call: running 'vcf --vcf %s --out %s --min-qual %s'" % tuple(argv))
         return ["vcf", "--vcf", argv[0], "--out", argv[1], "--min-qual", argv[2]]
     return argv
