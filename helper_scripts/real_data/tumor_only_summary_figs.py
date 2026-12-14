@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Summary figures of the real-data tumor-only report (doc/benchmark/real_data_tumor_only_test.md).
 
-fig1: what to expect - CNAs found by size, calls confirmed by cell fraction, off-target setups
+fig1: what to expect - (a) CNAs found by size, (b) calls confirmed by cell fraction, (c) off-target setups
       (numbers from the score tables of score_tumor_only.py, on-target run unless stated)
 fig2: ploidy of the 36 karyotyped lines, every tool against the karyotype
 fig3: --triploid reruns against the consensus of the other tools
-fig_purity: purity of every cell line, ABSOLUTE and ClinCNV (--tumors)
-fig_header: an example of the header lines that advise a rerun (--header-example)
+fig1 also gets panel d, purity of every cell line (--tumors), and e, the header lines of one tumor (--header-example)
 
 usage: tumor_only_summary_figs.py --karyo karyo_compare.tsv --trip trip_compare.tsv --outdir doc/benchmark/images
        (karyo_compare.tsv / trip_compare.tsv: per-line ploidies, columns as written by the benchmark scripts;
@@ -36,8 +35,11 @@ def style(ax):
     ax.set_axisbelow(True)
 
 
-def fig1(out):
-    fig, axs = plt.subplots(1, 3, figsize=(15, 4.2), gridspec_kw={"wspace": 0.32})
+def fig1(out, tumors=None, header=None):
+    """Summary figure: a-c on top (CNAs by size, calls by cell fraction, setups), d purity and e header below."""
+    fig = plt.figure(figsize=(15, 9.6))
+    gs = fig.add_gridspec(2, 6, wspace=1.1, hspace=0.42, height_ratios=[1, 1.05])
+    axs = [fig.add_subplot(gs[0, 0:2]), fig.add_subplot(gs[0, 2:4]), fig.add_subplot(gs[0, 4:6])]
     # a: found by size (array CNAs, confirmed by coverage / all)
     sizes = ["1-9", "10-30", "31-100", "101-300", ">300"]
     g_all, g_conf = [24, 38, 59, 88, 98], [28, 45, 69, 89, 98]
@@ -78,22 +80,29 @@ def fig1(out):
     ax.set_title("b  Calls in >= 30% of cells are right", fontsize=10, loc="left", weight="bold")
     ax.legend(fontsize=8, frameon=False, loc="upper right", ncol=2)
     style(ax)
-    # c: setups, calls per sample
-    setups = ["on-target\nonly", "+ 100 kb masked\n(earlier code)", "+ 50 kb unmasked\n(earlier code)"]
-    tum, fib = [96, 99, 280], [88, 97, 186]
-    lprec = [77, 80, 69]
+    # c: setups, calls per sample; tumor calls stacked as confirmed by the array (bottom) and not confirmed (top)
+    setups = ["on-target\nonly", "+ 100 kb\nmasked", "+ 50 kb\nunmasked"]
+    tum, fib = np.array([96, 99, 280]), np.array([88, 97, 186])
+    conf_frac = np.array([(7256 * 0.799 + 2325 * 0.783) / 9581, (7502 * 0.78 + 2356 * 0.80) / 9858,
+                          (20248 * 0.76 + 7795 * 0.69) / 28043])
+    conf = np.round(tum * conf_frac).astype(int)
     ax = axs[2]
     xs3 = np.arange(3)
-    ax.bar(xs3 - w / 2 - 0.01, tum, w, color=AQUA, label="per tumor")
-    ax.bar(xs3 + w / 2 + 0.01, fib, w, color="#9aa0a6", label="per fibroblast (normal)")
-    for i, p in enumerate(lprec):
-        ax.text(xs3[i], max(tum[i], fib[i]) + 8, f"loss calls\nconfirmed {p}%", ha="center", fontsize=7.5, color=INK)
+    ax.bar(xs3 - w / 2 - 0.01, conf, w, color=AQUA, label="tumor calls confirmed by the array")
+    ax.bar(xs3 - w / 2 - 0.01, tum - conf, w, bottom=conf, color="#a6e6d6", label="tumor calls not confirmed")
+    ax.bar(xs3 + w / 2 + 0.01, fib, w, color="#9aa0a6", label="calls per fibroblast (flat array: none confirmed)")
+    for i in range(3):
+        ax.text(xs3[i] - w / 2 - 0.01, tum[i] + 5, f"{conf[i]}/{tum[i]}", ha="center", fontsize=7.5, color=INK)
     ax.set_xticks(xs3, setups)
-    ax.set_ylim(0, 340)
+    ax.set_ylim(0, 380)
     ax.set_ylabel("ClinCNV calls per sample", fontsize=9)
     ax.set_title("c  Off-target: masked 100 kb or none", fontsize=10, loc="left", weight="bold")
-    ax.legend(fontsize=8, frameon=False, loc="upper left")
+    ax.legend(fontsize=7.5, frameon=False, loc="upper left")
     style(ax)
+    if tumors:
+        purity_panel(fig.add_subplot(gs[1, 0:2]), tumors)
+    if header:
+        header_panel(fig.add_subplot(gs[1, 2:6]), header)
     fig.savefig(os.path.join(out, "real_data_tumor_only_summary.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
 
@@ -174,68 +183,74 @@ def fig3(trip, out):
     fig.savefig(os.path.join(out, "real_data_tumor_only_triploid_reruns.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
 
-def fig_purity(tumors, out):
-    """Purity of each cell line with ABSOLUTE: ClinCNV's main clone against ABSOLUTE's purity, one dot per line.
-    Many lines sit exactly at (1, 1), so the dots get a small jitter and that point is labelled with its count."""
+def purity_panel(ax, tumors):
+    """d: ClinCNV's main clone against ABSOLUTE's purity, one dot per cell line (jittered: many sit at 1.0 / 1.0)."""
     t = pd.read_csv(tumors, sep="\t")
     t = t[t.PURITY.notna() & t.clincnv_purity.notna()].reset_index(drop=True)
     rng = np.random.default_rng(1)
     jx, jy = rng.uniform(-0.004, 0.004, len(t)), rng.uniform(-0.004, 0.004, len(t))
-    fig, ax = plt.subplots(figsize=(4.8, 4.6))
     ax.plot([0.65, 1.02], [0.65, 1.02], color="#cccccc", lw=0.8, zorder=1)
     ax.scatter(t.PURITY + jx, t.clincnv_purity + jy, s=22, color=BLUE, alpha=0.6, edgecolor="white", lw=0.6, zorder=3)
     n11 = ((t.PURITY >= 0.995) & (t.clincnv_purity >= 0.995)).sum()
-    ax.annotate(f"{n11} cell lines at 1.0 / 1.0", (0.998, 0.995), (0.80, 0.955), fontsize=8, color=INK, va="center",
+    ax.annotate(f"{n11} cell lines at 1.0 / 1.0", (0.998, 0.995), (0.78, 0.955), fontsize=8, color=INK, va="center",
                 arrowprops=dict(arrowstyle="-", color="#999999", lw=0.6))
     low = t[t.clincnv_purity < 0.88].sort_values("clincnv_purity", ascending=False)
     last = 9.0
     for r in low.itertuples():
-        y = min(r.clincnv_purity, last - 0.013)
+        y = min(r.clincnv_purity, last - 0.014)
         last = y
         ax.text(min(r.PURITY, 0.982) - 0.008, y, r.cell_line, fontsize=7, color=MUTED, ha="right", va="center")
     ax.set_xlim(0.65, 1.02)
     ax.set_ylim(0.65, 1.02)
-    ax.set_xlabel("purity by ABSOLUTE (SNP6 array)", fontsize=8.5)
-    ax.set_ylabel("ClinCNV main clone (exome, tumor-only)", fontsize=8.5)
-    ax.set_title(f"Purity of {len(t)} cell lines", fontsize=10, loc="left")
+    ax.set_xlabel("purity by ABSOLUTE (SNP6 array)", fontsize=9)
+    ax.set_ylabel("ClinCNV main clone (exome, tumor-only)", fontsize=9)
+    ax.set_title(f"d  Purity is right ({len(t)} cell lines)", fontsize=10, loc="left", weight="bold")
     style(ax)
     ax.grid(color=GRID, lw=0.6)
-    fig.savefig(os.path.join(out, "real_data_tumor_only_purity.png"), dpi=150, bbox_inches="tight")
-    plt.close(fig)
 
 
-def fig_header(header, out):
-    """An example of the output header lines that advise a rerun, with the advice highlighted."""
+def header_panel(ax, header):
+    """e: the header lines of one tumor that advise a rerun; only ClinCNV's advice is highlighted."""
     import textwrap
     lines = [l.rstrip("\n") for l in open(header) if l.strip()]
-    keys = ("try to rerun with --triploid flag!", "consider rerunning with --triploid",
-            "try to rerun with WGD flag!", "best: 2/1", "best: 2/1 at median")
-    notes = {"##WGD evidence": "whole genome doubling hint: Bielski criterion, LOH fraction, ploidy\n"
-                               "(here: not met, no WGD advice)",
-             "##Triploid evidence": "the arms at the median coverage level look like 2/1\n(BAF at 1/3 and 2/3)",
-             "##Baseline likelihoods": "the whole genome fits best with the median level read as 2/1"}
-    wrapped = []
+    marks = ("best: ", "a triploid (2/1) baseline is suspected", "whole genome duplication is suspected")
+    notes = {"##WGD evidence": "whole genome doubling hint (here not met: no advice)",
+             "##Triploid evidence": "the arms at the median coverage level look like 2/1 (BAF at 1/3 and 2/3)",
+             "##Baseline likelihoods": "how well the whole genome fits with each reading of the baseline"}
+    width = 96
+    ax.axis("off")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    rows = []
     for l in lines:
         name = next((k for k in notes if l.startswith(k)), None)
-        wrapped.append((name, textwrap.wrap(l, 118)))
-    total = sum(len(w) for _, w in wrapped) + 3 * len(wrapped)
-    fig = plt.figure(figsize=(11, 0.19 * total + 0.4))
-    ax = fig.add_axes([0, 0, 1, 1])
-    ax.axis("off")
+        start = min([l.find(m) for m in marks if m in l] or [len(l)])
+        rows.append(("note", notes.get(name, ""), None))
+        pos = 0
+        for seg in textwrap.wrap(l, width, drop_whitespace=False):
+            rows.append(("code", seg, (max(start - pos, 0), len(seg)) if start < pos + len(seg) else None))
+            pos += len(seg)
+        rows.append(("gap", "", None))
+    dy = 1.0 / (len(rows) + 1)
+    fig = ax.figure
+    fig.canvas.draw()
+    probe = ax.text(0, 0, "M" * 40, family="monospace", fontsize=7.3)
+    bb = probe.get_window_extent().transformed(ax.transAxes.inverted())
+    cw = bb.width / 40
+    probe.remove()
     y = 1.0
-    dy = 1.0 / (total + 1)
-    for name, w in wrapped:
-        ax.text(0.01, y - dy * 0.4, notes.get(name, ""), fontsize=8.5, color=BLUE, va="top", style="italic")
-        y -= dy * 2.2
-        for seg in w:
-            hit = any(k in seg for k in keys)
-            ax.text(0.01, y, seg, family="monospace", fontsize=7.6, va="top",
-                    color=INK if not hit else "#000000",
-                    bbox=dict(facecolor="#fff3c4", edgecolor="none", pad=1.2) if hit else None)
-            y -= dy
-        y -= dy * 0.8
-    fig.savefig(os.path.join(out, "real_data_tumor_only_header_example.png"), dpi=150, bbox_inches="tight")
-    plt.close(fig)
+    for kind, txt, hl in rows:
+        if kind == "note":
+            ax.text(0, y, txt, fontsize=8, color=BLUE, style="italic", va="top")
+        elif kind == "code":
+            if hl:
+                a, b = hl
+                ax.add_patch(plt.Rectangle((a * cw, y - dy * 0.95), (b - a) * cw, dy * 0.95, color="#ffe08a",
+                                           lw=0, zorder=0))
+            ax.text(0, y, txt, family="monospace", fontsize=7.3, va="top", color=INK, zorder=2)
+        y -= dy * (0.6 if kind == "gap" else 1)
+    ax.set_title("e  Read the header: ClinCNV advises a rerun (KYSE-30, near-triploid)", fontsize=10, loc="left",
+                 weight="bold")
 
 
 def main():
@@ -247,13 +262,9 @@ def main():
     p.add_argument("--header-example", help="text file with the ##WGD evidence, ##Triploid evidence and ##Baseline likelihoods lines of one tumor")
     a = p.parse_args()
     os.makedirs(a.outdir, exist_ok=True)
-    fig1(a.outdir)
+    fig1(a.outdir, a.tumors, a.header_example)
     fig2(a.karyo, a.outdir)
     fig3(a.trip, a.outdir)
-    if a.tumors:
-        fig_purity(a.tumors, a.outdir)
-    if a.header_example:
-        fig_header(a.header_example, a.outdir)
 
 
 if __name__ == "__main__":
