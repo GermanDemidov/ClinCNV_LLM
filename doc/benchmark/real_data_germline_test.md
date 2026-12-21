@@ -13,6 +13,8 @@ person really carries.
   call is taken as true), **and 89% of rare duplications** (78%). Deletions of two or more 1 kb windows are found 98-100% of the time.
 - **Exomes (WES): ClinCNV finds 74% of rare deletions** (59%) **and 61% of rare duplications** (46%). Deletions covering two
   or more exome targets are found 84-91% of the time.
+- **A larger exome cohort helps a little:** calling all 814 Broad exomes together finds 78% of rare deletions (63%) and
+  63% of rare duplications (48%), at the same precision.
 - The hardest case is a CNV that covers **a single exome target**: about 60% of those are found. A single target is a
   very small piece of DNA (often about 120-200 base pairs), so the signal is weak.
 - Each person gets **10-20 rare calls** (exome: about 10 deletions and 9 duplications; genome, chromosomes 1-5: about 18
@@ -252,6 +254,26 @@ the score per target (exome) or per kb (genome) is the score divided by the size
 - **Homozygous deletion calls (copy number 0) are confirmed much less often.** Rare genome calls: 10% of 145 homozygous calls
   against 60% of 713 one-copy calls; all exome calls: 19% against 41%. Dropping rare homozygous genome calls would raise
   precision from 52% to 60% while losing 3% of the confirmed calls. We have not yet checked why these calls are unconfirmed.
+
+## Exomes: all 814 Broad exomes as one cohort
+
+The exome numbers above come from the 332 Broad exomes with a long-read answer key, called as one cohort. Calling all 814
+Broad exomes together (the same ClinCNV version with `--mosaicism`, `--minimumNumOfElemsInCluster 20`, 11 sample clusters;
+27 minutes with 4 threads, 13.4 GB) gives each sample a larger reference set, and the same samples are scored:
+
+| Rare events found (any overlap) | All events | Confirmed by coverage\* | 332-exome cohort (above) |
+|---|---|---|---|
+| ONT deletions | 319/510 (63%) | 318/406 (78%) | 59% / 74% |
+| HGSVC3 deletions | 24/39 (62%) | 24/36 (67%) | 57% / 60% |
+| ONT duplications | 240/501 (48%) | 240/381 (63%) | 46% / 61% |
+
+Precision does not drop: 28% of all deletion calls in the HGSVC3 samples are confirmed by long reads (29% before), and 21%
+of the rare ones (19% before). So a larger cohort of the same capture kit finds a few more rare CNVs at the same precision.
+The duplication answer key was rebuilt for this run (Sniffles2 duplications plus inserted sequence; a tandem insertion that
+overlaps a Sniffles2 duplication of the same person by at least 50% is counted once), so it has 501 instead of 507 events.
+
+Secondary check against the short-read SV callset (807 of the exomes, any overlap): rare deletions 2,000/2,670 (75%;
+confirmed 80%), rare duplications 1,862/3,143 (59%; confirmed 68%).
 
 ## Secondary benchmark: the 1000 Genomes short-read SV callset (genomes)
 
