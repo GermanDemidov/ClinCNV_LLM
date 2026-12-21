@@ -3,19 +3,17 @@
 This report answers one question: **if a patient carries a rare deletion or duplication, how often does ClinCNV find it?**
 "Rare" means the variant is carried by fewer than 1 in 100 people. Most disease-causing CNVs fall into that group.
 
-We tested ClinCNV on publicly available data from healthy people of the 1000 Genomes Project. For the answer key we used
+We tested ClinCNV on publicly available data from healthy people of the 1000 Genomes Project. The main answer key is
 long-read sequencing of the same people: long reads see deletions and duplications directly, so they show which CNVs each
-person really carries.
+person really carries. A second, separate answer key is the short-read structural variant callset of the same people.
 
 ## In short
 
 - **Genomes (WGS): ClinCNV finds 98% of rare deletions** that are visible in the sequencing coverage (87% if every long-read
   call is taken as true), **and 89% of rare duplications** (78%). Deletions of two or more 1 kb windows are found 98-100% of the time.
-- **Exomes (WES): ClinCNV finds 74% of rare deletions** (59%) **and 61% of rare duplications** (46%). Deletions covering two
-  or more exome targets are found 84-91% of the time.
-- **A larger exome cohort helps a little:** calling all 814 Broad exomes together finds 78% of rare deletions (63%) and
-  63% of rare duplications (48%), at the same precision.
-- The hardest case is a CNV that covers **a single exome target**: about 60% of those are found. A single target is a
+- **Exomes (WES): ClinCNV finds 78% of rare deletions** (63%) **and 63% of rare duplications** (48%). Deletions covering two
+  or more exome targets are found 86-94% of the time.
+- The hardest case is a CNV that covers **a single exome target**: about 70% of those deletions are found. A single target is a
   very small piece of DNA (often about 120-200 base pairs), so the signal is weak.
 - Each person gets **10-20 rare calls** (exome: about 10 deletions and 9 duplications; genome, chromosomes 1-5: about 18
   deletions and 13 duplications). About **half of the rare genome calls are confirmed** by long reads, and many of the rest
@@ -23,19 +21,25 @@ person really carries.
   as for any CNV caller.
 - A **minimum call score** trades sensitivity for precision. In genomes, a score of 40 still finds 92% of rare deletions
   with a third fewer calls.
-- **Secondary check against the 1000 Genomes short-read SV callset** (genomes): ClinCNV finds 86% of its rare deletions and
-  88% of its rare duplications (91% and 91% for events visible in the coverage). See the section at the end.
+- **Second answer key, short reads.** Against the 1000 Genomes short-read SV callset of the same people, ClinCNV finds 80% of
+  rare deletions and 68% of rare duplications in exomes, and 91% of both in genomes (counting events visible in the coverage).
 - **chrX works as well as the other chromosomes**, in men and in women. ClinCNV recognised the sex of all 199 people.
 
 ## The data
 
-| Cohort | What it is | Samples | Answer key |
-|---|---|---|---|
-| **Exome** | 1000 Genomes exomes from one sequencing centre (Broad Institute, Agilent SureSelect capture, data from 2012-2013), median depth 78x (31-301x) | 332 | long reads for 327 of them |
-| **Genome** | 1000 Genomes 30x genomes (sequenced around 2019), chromosomes 1-5 and X (chrY used only to recognise sex), coverage in 1,000 base pair windows | 199 (103 women, 96 men) | long reads for 182 of them |
+| Cohort | What it is | Samples called | Long-read answer key (main) | Short-read answer key (second) |
+|---|---|---|---|---|
+| **Exome** | all 1000 Genomes exomes from one sequencing centre (Broad Institute, Agilent SureSelect capture, data from 2012-2013), called as one cohort | 814 | 334 of them | 807 of them |
+| **Genome** | 1000 Genomes 30x genomes (sequenced around 2019), chromosomes 1-5 and X (chrY used only to recognise sex), coverage in 1,000 base pair windows | 199 (103 women, 96 men) | 182 of them | all 199 |
 
 Long-read answer keys: the Oxford Nanopore long-read study of the 1000 Genomes Project (1KG_ONT_VIENNA, about 1,000 people) and
-the HGSVC3 assemblies (65 people). How common a variant is in the population was taken from the ONT study.
+the HGSVC3 assemblies (65 people). How common a variant is in the population was taken from the ONT study. Short-read answer
+key: the structural variant callset that the New York Genome Center made from the 30x genomes (Byrska-Bishop et al., Cell 2022).
+The two answer keys are scored separately and never mixed: the long-read results come first, the short-read results in
+their own section at the end.
+
+The exome analyses of calls per person, call scores, breakpoints and true against false calls were made on the 332 exomes with
+long-read data, called as their own cohort (rare deletions found 74% instead of 78%).
 
 All data are open access. Calling used ClinCNV 2.0 in cohort mode with `--lengthG 0` (calls of any length allowed; see
 "Settings" below).
@@ -61,8 +65,8 @@ the footnote \*\* at the end.
 
 | Rare deletions found | Exome: all events | Exome: confirmed\* | Genome: all events | Genome: confirmed\* |
 |---|---|---|---|---|
-| ONT answer key | 301/507 (59%) | 300/403 (74%) | 2,124/2,444 (87%) | 2,105/2,152 (98%) |
-| HGSVC3 answer key | 21/37 (57%) | 21/35 (60%) | 726/845 (86%) | 720/799 (90%) |
+| ONT answer key | 319/510 (63%) | 318/406 (78%) | 2,124/2,444 (87%) | 2,105/2,152 (98%) |
+| HGSVC3 answer key | 24/39 (62%) | 24/36 (67%) | 726/845 (86%) | 720/799 (90%) |
 
 ## Rare duplications\*\*
 
@@ -70,11 +74,12 @@ the footnote \*\* at the end.
 
 | Rare duplications found (ONT answer key) | All events | Confirmed by coverage\* |
 |---|---|---|
-| Exome | 231/507 (46%) | 230/376 (61%) |
+| Exome | 240/501 (48%) | 240/381 (63%) |
 | Genome | 304/391 (78%) | 276/310 (89%) |
 
 Long-read studies record many duplications as insertions, so the duplication answer key is smaller and less certain than the
-deletion key. It combines duplications called directly (Sniffles2) with inserted sequence that copies the neighbouring DNA.
+deletion key. It combines duplications called directly (Sniffles2) with inserted sequence that copies the neighbouring DNA; an inserted
+sequence that overlaps a Sniffles2 duplication of the same person by at least half is counted once.
 
 ## How many calls per person, and how many are real
 
@@ -82,7 +87,7 @@ ClinCNV reports every CNV it sees, common or rare. Most calls are common CNVs th
 filter on population frequency removes them. The numbers that matter for review are the **rare calls**: CNVs that ClinCNV
 sees in only one person of the cohort.
 
-| Per person (median) | Exome (all chromosomes) | Genome (chromosomes 1-5 only) |
+| Per person (median) | Exome (all chromosomes; 332 exomes) | Genome (chromosomes 1-5 only) |
 |---|---|---|
 | All deletion calls | 77 | 463 |
 | All duplication calls | 26 | 204 |
@@ -94,12 +99,12 @@ about a third of the genome, so a whole genome would give roughly three times th
 chromosomes, including X and Y.
 
 **How many calls are real** is measured in the people who have the most complete answer key (the HGSVC3 assemblies; 10 of the
-exomes and 33 of the genomes):
+exomes with long reads and 33 of the genomes):
 
 | Deletion calls confirmed by long reads | Exome | Genome, chr1-5 |
 |---|---|---|
-| All deletion calls | 29% (848 calls) | 33% (18,320 calls) |
-| Rare deletion calls | 19% (105 calls) | 52% (858 calls) |
+| All deletion calls | 28% (930 calls) | 33% (18,320 calls) |
+| Rare deletion calls | 21% (87 calls) | 52% (858 calls) |
 
 These are lower limits. The long-read answer keys are not complete: they miss part of the real CNVs, especially in
 repetitive and highly variable regions (for example KIR, GSTM1 and CFHR1/3). Many of ClinCNV's unconfirmed calls sit
@@ -113,7 +118,7 @@ fewer calls to review and a larger share of real ones, at the cost of missing so
 
 ![Precision and sensitivity at different minimum call scores](images/real_data_germline_score_threshold_precision_recall.png)
 
-| Minimum score | Exome: rare deletions found | Exome: calls confirmed | Exome: rare deletion calls per person | Genome: rare deletions found | Genome: calls confirmed | Genome: rare deletion calls per person |
+| Minimum score (exome: 332 exomes) | Exome: rare deletions found | Exome: calls confirmed | Exome: rare deletion calls per person | Genome: rare deletions found | Genome: calls confirmed | Genome: rare deletion calls per person |
 |---|---|---|---|---|---|---|
 | all calls | 74% | 29% | 10.5 | 98% | 33% | 18 |
 | 30 | 65% | 34% | 6 | 96% | 35% | 15 |
@@ -154,12 +159,12 @@ entirely lost). Loss of an X during long culture is known for lymphoblastoid cel
 ## Where ClinCNV is weaker, and why
 
 - **CNVs covering a single exome target.** One target is usually only 120-200 base pairs, so even a perfect deletion changes
-  the coverage of just a handful of reads. ClinCNV finds about 60% of them. Splitting targets into overlapping
+  the coverage of just a handful of reads. ClinCNV finds about 70% of the deletions and 40% of the duplications. Splitting targets into overlapping
   120 bp tiles ([segmentation_before_CNV_calling](https://github.com/GermanDemidov/segmentation_before_CNV_calling))
   doesn't add sensitivity here, but it does produce more calls.
 - **Older exome data.** The exome data date from 2012-2013. Capture kits and sequencers have since become more
   uniform, so current clinical exomes should do at least as well.
-- **Large duplications in exomes.** Of the rare duplications covering six or more targets, 63% are found in exomes and 99% in
+- **Large duplications in exomes.** Of the rare duplications covering six or more targets, 64% are found in exomes and 99% in
   genomes. We haven't yet checked why exomes miss the rest.
 - **Precision.** About half of the rare genome calls are confirmed. That is typical for read-depth CNV calling and the reason
   why CNV calls are confirmed by an independent method before a clinical report.
@@ -184,6 +189,7 @@ Machines used:
 | Run | Sequential time | Peak memory |
 |---|---|---|
 | 332 exomes, 179,000 targets (measured) | 21 min | 3.6 GB |
+| 814 exomes, 179,000 targets, 4 threads, MacBook Pro (measured, with `--mosaicism`) | 27 min (4 threads) | 13.4 GB |
 | 200 exomes (estimate) | about 15 min | about 3 GB |
 | 199 genomes, chr1-3, 669,000 windows of 1 kb (measured) | 2.3 h | 10 GB |
 | 199 genomes, chr1-4, 859,000 windows (measured) | 3.3 h | 14 GB |
@@ -255,48 +261,36 @@ the score per target (exome) or per kb (genome) is the score divided by the size
   against 60% of 713 one-copy calls; all exome calls: 19% against 41%. Dropping rare homozygous genome calls would raise
   precision from 52% to 60% while losing 3% of the confirmed calls. We have not yet checked why these calls are unconfirmed.
 
-## Exomes: all 814 Broad exomes as one cohort
+## Second answer key: the 1000 Genomes short-read SV callset
 
-The exome numbers above come from the 332 Broad exomes with a long-read answer key, called as one cohort. Calling all 814
-Broad exomes together (the same ClinCNV version with `--mosaicism`, `--minimumNumOfElemsInCluster 20`, 11 sample clusters;
-27 minutes with 4 threads, 13.4 GB) gives each sample a larger reference set, and the same samples are scored:
+This is a separate check, not mixed with the long-read results above. The answer key is the structural variant callset that
+the New York Genome Center made from the same 30x short-read genomes (Byrska-Bishop et al., Cell 2022). It was called from
+the same kind of data as ClinCNV's input, so it shows how well ClinCNV agrees with other short-read callers rather than how
+close it gets to the truth. The long-read answer key remains the main benchmark.
 
-| Rare events found (any overlap) | All events | Confirmed by coverage\* | 332-exome cohort (above) |
-|---|---|---|---|
-| ONT deletions | 319/510 (63%) | 318/406 (78%) | 59% / 74% |
-| HGSVC3 deletions | 24/39 (62%) | 24/36 (67%) | 57% / 60% |
-| ONT duplications | 240/501 (48%) | 240/381 (63%) | 46% / 61% |
+Same ClinCNV calls as above (814 exomes, of which 807 are in the callset; 199 genomes, chromosomes 1-5 and X), same rules
+for which events are tested (at least one whole target or 1 kb window) and what "rare" means (below 1% in the callset).
+"Confirmed by coverage" leaves out events where the carrier's own coverage shows no change (exomes: the rule of the footnote
+\*; genomes: coverage ratio above 0.90 for a deletion or below 1.10 for a duplication). It is only used for rare events: for
+common CNVs the cohort median already carries the event, so real events would be dropped as well.
 
-Precision does not drop: 28% of all deletion calls in the HGSVC3 samples are confirmed by long reads (29% before), and 21%
-of the rare ones (19% before). So a larger cohort of the same capture kit finds a few more rare CNVs at the same precision.
-The duplication answer key was rebuilt for this run (Sniffles2 duplications plus inserted sequence; a tandem insertion that
-overlaps a Sniffles2 duplication of the same person by at least 50% is counted once), so it has 501 instead of 507 events.
+| Rare events found (short-read answer key, any overlap) | Exome: all events | Exome: confirmed\* | Genome: all events | Genome: confirmed\* |
+|---|---|---|---|---|
+| Deletions | 2,000/2,670 (75%) | 2,000/2,505 (80%) | 86% of 5,273 | 91% of 4,965 |
+| Duplications | 1,862/3,143 (59%) | 1,859/2,726 (68%) | 88% of 1,106 | 91% of 1,059 |
 
-Secondary check against the short-read SV callset (807 of the exomes, any overlap): rare deletions 2,000/2,670 (75%;
-confirmed 80%), rare duplications 1,862/3,143 (59%; confirmed 68%).
+In genomes, with a stricter match (at least 50% reciprocal overlap) the numbers are 75% / 80% for deletions and 74% / 77% for
+duplications.
 
-## Secondary benchmark: the 1000 Genomes short-read SV callset (genomes)
+| Rare exome events found, by size (short-read answer key, confirmed\*) | 1 target | 2 | 3-5 | 6+ |
+|---|---|---|---|---|
+| Deletions | 64% | 83% | 92% | 95% |
+| Duplications | 42% | 61% | 70% | 84% |
 
-This is a separate, secondary check and is not mixed with the long-read results above. The answer key is the structural
-variant callset that the New York Genome Center made from the same 30x short-read genomes (Byrska-Bishop et al., Cell 2022).
-It was called from the same kind of data as ClinCNV's input, so it shows how well ClinCNV agrees with other short-read
-callers, not how close it gets to the truth. The long-read answer key above remains the main benchmark.
-
-Same 199 genomes, chromosomes 1-5 and X, same ClinCNV calls as above, same rules for which events are tested (at least one
-whole 1 kb window) and what "rare" means (below 1% in the callset). "Confirmed by coverage" here leaves out events
-where the carrier's coverage ratio shows no change at all (deletion above 0.90, duplication below 1.10, relative to 1 =
-normal). This check is only used for rare events: for common CNVs the cohort median already carries the event, so real
-events would be dropped as well.
-
-| Rare events found (short-read answer key) | Events: all → confirmed\* | Found, any overlap: all / confirmed\* | Found, at least 50% reciprocal overlap: all / confirmed\* |
-|---|---|---|---|
-| Deletions | 5,273 → 4,965 | 86% / 91% | 75% / 80% |
-| Duplications | 1,106 → 1,059 | 88% / 91% | 74% / 77% |
-
-The coverage check uses the same coverage that ClinCNV calls from, so the "confirmed" numbers favour ClinCNV. Both columns are
-shown for that reason. ClinCNV finds about as many rare short-read duplications as rare long-read duplications (91% against 89%; the two answer keys contain different events, so the comparison is approximate).
-For deletions the long-read
-answer key gives the higher number (98%), as expected: short-read callers miss and mis-genotype some deletions that long reads
+The coverage check uses the same coverage that ClinCNV calls from, so the "confirmed" numbers favour ClinCNV; both columns are
+shown for that reason. In genomes ClinCNV finds about as many rare short-read duplications as rare long-read duplications
+(91% against 89%; the two answer keys contain different events, so the comparison is approximate). For deletions the
+long-read answer key gives the higher number (98%): short-read callers miss and mis-genotype some deletions that long reads
 see, and those count against ClinCNV here.
 
 ## \* How "confirmed by coverage" is decided
