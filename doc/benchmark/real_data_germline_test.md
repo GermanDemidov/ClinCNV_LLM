@@ -251,6 +251,30 @@ the score per target (exome) or per kb (genome) is the score divided by the size
   against 60% of 713 one-copy calls; all exome calls: 19% against 41%. Dropping rare homozygous genome calls would raise
   precision from 52% to 60% while losing 3% of the confirmed calls. We have not yet checked why these calls are unconfirmed.
 
+## Secondary benchmark: the 1000 Genomes short-read SV callset (genomes)
+
+This is a separate, secondary check and is not mixed with the long-read results above. The answer key is the structural
+variant callset that the New York Genome Center made from the same 30x short-read genomes (Byrska-Bishop et al., Cell 2022).
+It was called from the same kind of data as ClinCNV's input, so it shows how well ClinCNV agrees with other short-read
+callers, not how close it gets to the truth. The long-read answer key above remains the main benchmark.
+
+Same 199 genomes, chromosomes 1-5 and X, same ClinCNV calls as above, same rules for which events are tested (at least one
+whole 1 kb window) and what "rare" means (below 1% in the callset). "Confirmed by coverage" here leaves out events
+where the carrier's coverage ratio shows no change at all (deletion above 0.90, duplication below 1.10, relative to 1 =
+normal). This check is only used for rare events: for common CNVs the cohort median already carries the event, so real
+events would be dropped as well.
+
+| Rare events found (short-read answer key) | Events: all → confirmed\* | Found, any overlap: all / confirmed\* | Found, at least 50% reciprocal overlap: all / confirmed\* |
+|---|---|---|---|
+| Deletions | 5,273 → 4,965 | 86% / 91% | 75% / 80% |
+| Duplications | 1,106 → 1,059 | 88% / 91% | 74% / 77% |
+
+The coverage check uses the same coverage that ClinCNV calls from, so the "confirmed" numbers favour ClinCNV. Both columns are
+shown for that reason. ClinCNV finds about as many rare short-read duplications as rare long-read duplications (91% against 89%; the two answer keys contain different events, so the comparison is approximate).
+For deletions the long-read
+answer key gives the higher number (98%), as expected: short-read callers miss and mis-genotype some deletions that long reads
+see, and those count against ClinCNV here.
+
 ## \* How "confirmed by coverage" is decided
 
 Only events with practically no coverage change are left out; weak or partial signals stay in the answer key as events
