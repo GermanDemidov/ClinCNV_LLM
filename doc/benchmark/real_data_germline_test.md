@@ -21,6 +21,8 @@ person really carries.
   as for any CNV caller.
 - A **minimum call score** trades sensitivity for precision. In genomes, a score of 40 still finds 92% of rare deletions
   with a third fewer calls.
+- **Secondary check against the 1000 Genomes short-read SV callset** (genomes): ClinCNV finds 86% of its rare deletions and
+  88% of its rare duplications (91% and 91% for events visible in the coverage). See the section at the end.
 - **chrX works as well as the other chromosomes**, in men and in women. ClinCNV recognised the sex of all 199 people.
 
 ## The data

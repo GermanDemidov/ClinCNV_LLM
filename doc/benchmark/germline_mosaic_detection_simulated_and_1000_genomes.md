@@ -1,12 +1,13 @@
-# Germline mosaic detection (`--mosaicism`): simulated cohorts and 1000 Genomes exomes
+# Germline mosaic detection (`--mosaicism`): simulated cohorts, 1000 Genomes exomes and genomes
 
 ## In short
 
 - **What it finds.** Large losses and gains of one copy that are present in only part of the cells (mosaicism, clonal hematopoiesis, cell-culture aneuploidies), mosaic copy-neutral LOH, and runs of homozygosity (ROH). Events must cover at least 250 regions (exome targets or genome bins) and be present in at least 10% of the cells (smaller fractions are not reliable).
 - **Simulated data.** 21 of 22 simulated events present in 20% or more of the cells were found (the missed one has fewer heterozygous SNVs than `--rohMinSNVs`), plus 4 of 10 events at 10%. ROH were found when they had at least 50 SNVs (21 of 28). One false call in 90 simulated samples: a 15% loss in a low-depth outlier sample, which the BAF does not support.
 - **Real exomes (200 samples of 1000 Genomes).** 5 samples have calls. Four are clear and confirmed by the BAF: a gain of chr11 in 40% of the cells, a 20q loss in 13%, and whole-chrX losses in 15% and 23% of the cells in HG00732 (a known mosaic chrX loss, the positive control) and NA20769. The two chrX losses need coverage and BAF together: neither signal is strong enough alone. One call (a chr7q loss in 18% of the cells) is not supported by the BAF and is likely false. No false copy-neutral LOH.
+- **Real genomes (199 samples of 1000 Genomes, with BAF).** 28 calls in 20 samples after a cohort filter for recurrent artefacts (immunoglobulin kappa locus, chr3 centromere). 11 calls in 8 samples are clear, with coverage and BAF agreeing: whole-chrX losses in 6 women (10-35% of the cells), a 5q gain in 31% and a chr5 loss in 18%. NA20769 has the same chrX loss in its exome and genome. The rest are small (under 3 Mb) calls near 10% of the cells or short copy-neutral LOH, mostly without support from a second signal. The germline calls are unchanged.
 - **Coverage and BAF are segmented together, with ClinCNV's own segmentation** (the same algorithm as for germline CNVs, on a likelihood matrix with mosaic states). One segmentation uses both signals, and both are checked against the sample's own noise and against the other samples. Real BAFs have artefacts (the same loci in every sample, single loci with extreme SNVs); without these checks every sample with BAFs got 4-16 false copy-neutral LOH calls, with them none. Give BAF files or VCFs for all samples.
-- **Cost.** About 2-5 seconds per exome sample. For one genome against 199 others, 73 seconds (+3%) and 0.5 GB more peak memory (measured with the first version of the module, coverage only). The germline calls are the same with and without `--mosaicism`.
+- **Cost.** About 2-5 seconds per exome sample. For one genome against 199 others, 73 seconds (+3%) and 0.5 GB more peak memory (measured with the first version of the module, coverage only). The whole 199-genome cohort with BAF took 747 minutes against 312 without `--mosaicism`, at the same peak memory (18 GB). The germline calls are the same with and without `--mosaicism`.
 - **How to run it:** [germline manual](../germline_CNV_analysis.md#mosaic-cnvs-mosaic-copy-neutral-loh-and-runs-of-homozygosity---mosaicism).
 
 ## Cohorts
@@ -14,7 +15,7 @@
 - **sim-mosaic-clean**: 40 simulated exome-like samples (60,000 targets, GRCh38 GC profile), sequenced with a realistic level of systematic noise (noise factor 3). 10 samples carry a mosaic loss, gain or copy-neutral LOH of at least 250 targets in 10%, 20%, 30% or 50% of the cells. 5 samples carry ROH of at least 150 targets. All samples have BAF files (heterozygous and homozygous-alternative SNVs). Made with `helper_scripts/simulate_cohorts.py --n 40 --targets 60000 --seed 3 --cohorts germline --mosaic-samples 10 --roh-samples 5 --germline-bafs --germline-noise-factors 3`.
 - **sim-mosaic-batches**: the same design with another seed (`--seed 5`), two sequencing batches (`--batches 2`) and 10 extra outlier samples (`--outliers 10`: noisy, wavy and low-depth samples), 50 samples in total.
 - **1000G-exomes-BI**: the 200 1000 Genomes phase 3 exomes sequenced at the Broad Institute (GRCh37, one capture kit; coverage of 193,508 targets). The samples are from lymphoblastoid cell lines, so cell-culture aneuploidies are expected. BAF files were made for 9 samples: the 6 with calls in a coverage-only run, HG00732 (a known mosaic chrX loss in its genome data), NA20769 (lowest chrX coverage among the women) and 2 samples without calls (HG00117, HG00123). They were counted from the exome BAMs at common SNPs (gnomAD AF >= 1%) in the targets (`baf_extractor.py germline`), 170,000-214,000 SNVs per sample.
-- **1000G-genomes**: 199 of the 30x 1000 Genomes genomes (GRCh38, 1 kb bins, chr1-5, X and Y), used for the run time and for HG00732.
+- **1000G-genomes**: 199 of the 30x 1000 Genomes genomes (GRCh38, 1 kb bins, chr1-5, X and Y; 103 women, 96 men), lymphoblastoid cell lines like the exomes. BAF files for all 199 from the 1000 Genomes joint VCF (NYGC, 2020): PASS biallelic SNVs with depth at least 10, about 1.3 million per sample.
 
 ## Simulated data
 
@@ -130,6 +131,132 @@ The artefacts were at the same loci in every sample: chr1:12.8-17 Mb (PRAMEF seg
 
 Total ROH length in the 9 exomes: 7-135 Mb, in 10-46 segments. Most segments are a few Mb long and lie in regions of low diversity, as expected for outbred people. The longest are a 20.6 Mb and a 14.5 Mb segment in HG00117 (chr17 and chr1). Before ROH were split at gaps of more than 3 Mb without SNVs, several ROH spanned centromeres (for example chr1:119-145 Mb); this is fixed. No consanguineous sample was available to test the high end.
 
+## 1000 Genomes genomes (with BAF)
+
+All 199 genomes were run as one cohort, with coverage and BAF, with the final version of the module (the joint segmentation
+described above). Coverage in 1 kb bins on chr1-5, X and Y (1.2 million bins); BAF files from the 1000 Genomes joint VCF
+(PASS biallelic SNVs, depth at least 10, heterozygous and homozygous-alternative genotypes, about 1.3 million SNVs per sample).
+
+```
+Rscript clinCNV.R --normal wgs199.cov --bed wgs_1kb_gc.bed --out out --lengthG 0 --numberOfThreads 1 --noPlot \
+  --par "chrX:10001-2781479;chrX:155701383-156030895" --mosaicism --bafFolder baf199
+```
+
+**Cohort filter (after ClinCNV, not part of it).** A call is dropped when calls of the same type overlap it (any overlap) in
+at least 5% of the cohort (losses and gains) or 2% (copy-neutral LOH). This removes:
+
+- 24 losses of the immunoglobulin kappa locus (chr2:89.6-91.6 Mb), rearranged in lymphoblastoid cell lines. Their BAF does
+  not support a loss (BAF z against the cohort -3 to +5).
+- 5 copy-neutral LOH at the chr3 centromere (88-94 Mb), in 2.5% of the samples: the BAFs pile up near 0.1 instead of
+  forming two symmetric peaks, the typical picture of paralogous or reference-biased sequence (density below).
+
+**Result: 28 calls in 20 of 199 samples** (17 losses, 7 gains, 4 copy-neutral LOH). The germline calls were identical to
+the run without `--mosaicism` in all 199 samples (161,970 calls). No sample was flagged as noisy.
+
+| group | calls | what they are |
+|---|---|---|
+| clear, coverage and BAF agree | 11 calls in 8 samples | whole-chrX losses in 6 women (10-35% of the cells), a 5q gain in 31% (NA20509), a chr5:57-61 Mb loss in 18% (HG02277) |
+| pseudoautosomal region next to a chrX loss | 2 | HG01806 chrX:0.25-1.24 Mb, a loss and a gain, probably artefacts |
+| copy-neutral LOH | 4 | small (0.3-0.9 Mb), 14-17% of the cells; BAF only, uncertain |
+| small gains and losses near 10% | 11 | 0.3-3 Mb, 10-27% of the cells; 8 have no BAF support and are likely false, 3 are carried mainly by the BAF but with few SNVs (12-64) |
+
+The cell fractions from coverage and from BAF agree for the clear calls (for example HG00732 0.35 and 0.35, NA20509 0.31 and
+0.33). NA20769 has the same chrX loss in the exome (23% of the cells) and the genome (21%). HG00732 has 15% in the exome and
+35% in the genome: the two were sequenced from different batches of the cell line years apart, and the loss grew in culture.
+
+Each whole-sample view (copy number and BAF; shaded: calls; ROH of at least 1 Mb) is followed by the two densities of each
+call (left BAF, right copy number; loss red, gain blue, copy-neutral LOH orange; grey: rest of the chromosome or the other
+autosomes), as for the exomes.
+
+**HG00732**, whole chrX loss in 35% of the cells (called in two pieces around the centromere): two clear BAF peaks.
+
+![HG00732 whole sample](images/mosaic_1000g_genome_HG00732.png)
+
+<img src="images/mosaic_1000g_genome_HG00732_chrXp_densities.png" alt="HG00732 chrXp" width="49%"> <img src="images/mosaic_1000g_genome_HG00732_chrXq_densities.png" alt="HG00732 chrXq" width="49%">
+
+**HG00864**, whole chrX loss in 21% of the cells.
+
+![HG00864 whole sample](images/mosaic_1000g_genome_HG00864.png)
+
+<img src="images/mosaic_1000g_genome_HG00864_chrX_densities.png" alt="HG00864 chrX" width="70%">
+
+**HG01806**, chrX loss in 18% of the cells. Two short pieces at the start of chrX (the pseudoautosomal region PAR1, 0.25-1.24
+Mb: a loss in 22% and a gain in 55%) are probably artefacts of PAR1 (pseudoautosomal coverage and BAF differ between the
+sexes and are noisy).
+
+![HG01806 whole sample](images/mosaic_1000g_genome_HG01806.png)
+
+<img src="images/mosaic_1000g_genome_HG01806_chrX_densities.png" alt="HG01806 chrX" width="70%">
+
+<img src="images/mosaic_1000g_genome_HG01806_chrX_PAR1_loss_densities.png" alt="HG01806 PAR1 loss" width="49%"> <img src="images/mosaic_1000g_genome_HG01806_chrX_PAR1_gain_densities.png" alt="HG01806 PAR1 gain" width="49%">
+
+**HG03517**, whole chrX loss in 13% of the cells: a broadened BAF peak, coverage shifted left.
+
+![HG03517 whole sample](images/mosaic_1000g_genome_HG03517.png)
+
+<img src="images/mosaic_1000g_genome_HG03517_chrX_densities.png" alt="HG03517 chrX" width="70%">
+
+**NA20769**, whole chrX loss in 21% of the cells (two pieces), also found in the exome.
+
+![NA20769 whole sample](images/mosaic_1000g_genome_NA20769.png)
+
+<img src="images/mosaic_1000g_genome_NA20769_chrXp_densities.png" alt="NA20769 chrXp" width="49%"> <img src="images/mosaic_1000g_genome_NA20769_chrXq_densities.png" alt="NA20769 chrXq" width="49%">
+
+**HG00357**, chrX loss in 10% of the cells (two pieces): at the limit. The coverage shift is clear, but the BAF support is weak
+(BAF z 6.4 and 2.8; the first piece has a BAF cell fraction of 0.04 against 0.10 from coverage).
+
+![HG00357 whole sample](images/mosaic_1000g_genome_HG00357.png)
+
+<img src="images/mosaic_1000g_genome_HG00357_chrX_0_8Mb_densities.png" alt="HG00357 chrX 0-8 Mb" width="49%"> <img src="images/mosaic_1000g_genome_HG00357_chrX_25_77Mb_densities.png" alt="HG00357 chrX 25-77 Mb" width="49%">
+
+**NA20509**, 5q gain (chr5:132.7-181.3 Mb) in 31% of the cells: the BAF peak broadens (the expected peaks at 0.43 and 0.57
+are too close to separate), coverage shifted right.
+
+![NA20509 whole sample](images/mosaic_1000g_genome_NA20509.png)
+
+<img src="images/mosaic_1000g_genome_NA20509_chr5q_densities.png" alt="NA20509 chr5q" width="70%">
+
+**HG02277**, chr5:57.2-60.7 Mb loss in 18% of the cells (776 SNVs, BAF cell fraction 0.17).
+
+![HG02277 whole sample](images/mosaic_1000g_genome_HG02277.png)
+
+<img src="images/mosaic_1000g_genome_HG02277_chr5_densities.png" alt="HG02277 chr5" width="70%">
+
+A sample without calls, for comparison:
+
+![HG00106 whole sample](images/mosaic_1000g_genome_HG00106.png)
+
+### Copy-neutral LOH and small calls (genomes)
+
+The 4 copy-neutral LOH that pass the filter are short (0.3-0.9 Mb) and at 14-17% of the cells. Their BAF densities are
+flattened rather than split into two clean peaks, and NA18632 chr3 has a one-sided shoulder like the artefacts. They are
+uncertain. Left to right, top to bottom: HG00117 chr2, HG00864 chr2, NA18632 chr3, NA19207 chr5, and one of the five filtered
+chr3 centromere calls (HG00357) for comparison.
+
+<img src="images/mosaic_1000g_genome_cnloh_HG00117_chr2_densities.png" alt="HG00117 chr2 CN-LOH" width="49%"> <img src="images/mosaic_1000g_genome_cnloh_HG00864_chr2_densities.png" alt="HG00864 chr2 CN-LOH" width="49%">
+<img src="images/mosaic_1000g_genome_cnloh_NA18632_chr3_densities.png" alt="NA18632 chr3 CN-LOH" width="49%"> <img src="images/mosaic_1000g_genome_cnloh_NA19207_chr5_densities.png" alt="NA19207 chr5 CN-LOH" width="49%">
+<img src="images/mosaic_1000g_genome_cnloh_filtered_HG00357_chr3_centromere_densities.png" alt="HG00357 chr3 centromere, filtered" width="49%">
+
+The small gains and losses near 10% of the cells. Eight have no BAF support (the BAF density inside is the same as outside):
+HG01806 chr1:15.3-17.5 Mb (PRAMEF segmental duplications), HG01527 chr1 and chr2 gains, HG02420 chr1:2-3.7 Mb, HG02410
+chr4:49-52 Mb (centromere, no SNVs), NA20847 chr3, NA19189 chr3 and a gain at the IGK locus in NA20867. They are likely
+false. Three are carried mainly by the BAF but have few SNVs: HG00313 chr1 gain (12 SNVs), HG01308 chr2 gain (43) and
+HG01965 chr1 loss (64). For comparison, the last plot is one of the 24 filtered IGK losses (NA19189).
+
+<img src="images/mosaic_1000g_genome_small_HG01806_chr1_densities.png" alt="HG01806 chr1" width="49%"> <img src="images/mosaic_1000g_genome_small_HG01527_chr1_densities.png" alt="HG01527 chr1" width="49%">
+<img src="images/mosaic_1000g_genome_small_HG01527_chr2_densities.png" alt="HG01527 chr2" width="49%"> <img src="images/mosaic_1000g_genome_small_HG02420_chr1_densities.png" alt="HG02420 chr1" width="49%">
+<img src="images/mosaic_1000g_genome_small_HG02410_chr4_densities.png" alt="HG02410 chr4" width="49%"> <img src="images/mosaic_1000g_genome_small_NA20847_chr3_densities.png" alt="NA20847 chr3" width="49%">
+<img src="images/mosaic_1000g_genome_small_NA19189_chr3_densities.png" alt="NA19189 chr3" width="49%"> <img src="images/mosaic_1000g_genome_small_NA20867_chr2_IGK_densities.png" alt="NA20867 chr2 IGK gain" width="49%">
+<img src="images/mosaic_1000g_genome_small_HG00313_chr1_densities.png" alt="HG00313 chr1" width="49%"> <img src="images/mosaic_1000g_genome_small_HG01308_chr2_densities.png" alt="HG01308 chr2" width="49%">
+<img src="images/mosaic_1000g_genome_small_HG01965_chr1_densities.png" alt="HG01965 chr1" width="49%"> <img src="images/mosaic_1000g_genome_filtered_NA19189_chr2_IGK_densities.png" alt="NA19189 IGK loss, filtered" width="49%">
+
+### Runs of homozygosity (genomes)
+
+180,569 ROH segments in total (median 137 kb), mostly short background ROH. Of at least 1 Mb: 2,677 in 198 samples; at least
+5 Mb: 65 in 39 samples; at least 10 Mb: 20 in 11 samples. The longest are a 64 Mb ROH on chr4 in HG02604 and a 30 Mb ROH on
+chr5 in HG02685 (both Punjabi from Lahore, PJL, a population with known consanguinity) and a 47 Mb ROH on chr3 in HG03756
+(Sri Lankan Tamil, STU). For a clinical report, ROH of at least 1-2 Mb are the usual cut-off.
+
 ## Run time and memory
 
 | data | without `--mosaicism` | with `--mosaicism` |
@@ -137,15 +264,15 @@ Total ROH length in the 9 exomes: 7-135 Mb, in 10-46 segments. Most segments are
 | one exome (HG02634) against 200, 1 thread, cloud Xeon 2.1 GHz | 260 s | 254 s (mosaic step about 2 s; with the joint segmentation and BAFs about 5 s) |
 | one genome (HG00732) against 199, chr1-5 + X + Y in 1 kb bins (1.2 million bins), 1 thread, AMD Ryzen 5 3600 | 23.4 min, 17.3 GB | 24.1 min, 17.8 GB |
 | 200 exomes, 4 threads, with 9 BAF files | | 9-12 min |
+| 199 genomes as one cohort, chr1-5 + X + Y, 1 thread, AMD Ryzen 5 3600 | 312 min, 17.6 GB (germline only) | 469 min, 18.3 GB (first version, coverage only); 747 min, 17.9 GB (final version, with BAF) |
 
-The germline calls (`_cnvs.tsv`, `_cnvs.seg`) were identical with and without `--mosaicism` in both single-sample runs. The genome run (coverage only, no BAF) found HG00732's chrX loss as one copy lost in 35% of the cells (copy number 1.65, z_sample -123, z_cohort -23).
+The germline calls (`_cnvs.tsv`, `_cnvs.seg`) were identical with and without `--mosaicism` in both single-sample runs and in the 199-genome cohort run. With BAF the genome cohort takes about 84 seconds more per sample, mostly for reading the BAF files (about 1.3 million SNVs per sample) and building the cohort BAF reference (5 million heterozygous sites); the peak memory does not grow. The genome run (coverage only, no BAF) found HG00732's chrX loss as one copy lost in 35% of the cells (copy number 1.65, z_sample -123, z_cohort -23).
 
 Making the BAF files is the slow part: downloading a 1000 Genomes exome BAM (5-30 GB) and counting about 200,000 panel SNVs took about 5-15 minutes per sample. With your own data, the VCFs (converted automatically) or local BAMs are much faster.
 
 ## Limits
 
 - Events below about 15% of the cells are at the limit. Look at the plot and the BAF before trusting them.
-- The genome numbers (run time, HG00732) were measured with the first version of the module (separate coverage segmentation); the joint segmentation has not been run on genomes yet.
 - A copy-neutral LOH can only be called with BAF files, and the BAF comparison needs BAF files for at least 5 other samples.
 - Lymphoblastoid cell lines (1000 Genomes) gain and lose chromosomes in culture. Calls in these data are a mix of real culture events and false calls, so they are not a clean truth set.
-- Genomes with BAFs have not been tested yet.
+- In genomes, calls near 10% of the cells and short (under 1 Mb) copy-neutral LOH are mostly not supported by a second signal. Trust calls where coverage and BAF agree, and filter recurrent calls across the cohort.
