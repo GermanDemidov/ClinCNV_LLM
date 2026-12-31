@@ -357,6 +357,8 @@ for (sam_no in 1:ncol(coverage.normalised)) {
     
   }
   
+  # globalMatrixOfLikeliks is the only matrix used below; without these aliases it is changed in place
+  rm(matrix_of_likeliks, matrix_of_likeliks_for_FDR)
   sizesOfPointsFromLocalSds <- 0.1 / localSds 
   
   

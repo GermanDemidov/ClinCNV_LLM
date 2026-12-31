@@ -61,6 +61,8 @@ Use it with a cohort of at least a few tens of samples: with 12 simulated sample
 
 ## WGS
 
+Large genome cohorts need a lot of memory, see [Memory](install.md#memory) for typical use and how to lower it.
+
 For high-coverage (>10X) WGS you should pay special attention to step 6 (may be put the maximum number of expected CNVs equal to 100.000 if you run your dataset for the first time and don't know what to expect). 
 
 For low-coverage WGS (<10X) we would recommend to use window size at least 5KB and minimal size of CNV as 3.

@@ -400,8 +400,12 @@ normal <- ReadFileFast(opt$normal, header=T)
 colnames(normal) = cutX(colnames(normal))
 if (!startsWith(normal[,1], "chr") & !opt$colNum == 1)
   normal[,1] <- paste0("chr", normal[,1])
-if (!opt$colNum == 1)
-  normal <- normal[order(normal[,1], as.numeric(normal[,2])),]
+if (!opt$colNum == 1) {
+  orderOfRegions = order(normal[,1], as.numeric(normal[,2]))
+  # a copy of the whole table, not needed when it is sorted already
+  if (is.unsorted(orderOfRegions)) normal <- normal[orderOfRegions,]
+  rm(orderOfRegions)
+}
 
 if (length(whichBedIsNA) > 0)
   normal = normal[-whichBedIsNA,]
@@ -521,7 +525,7 @@ if (length(rowsToRemove) > 0) {
   bedPositionsThatWillBeFiltered = rbind(bedPositionsThatWillBeFiltered, toBind)
   
   bedFile <- bedFile[-rowsToRemove,]
-  normal <- normal[-rowsToRemove,]
+  normal <- subsetRegions(normal, setdiff(seq_len(nrow(normal)), rowsToRemove))
   if (framework == "somatic")
     tumor <- tumor[-rowsToRemove,]
 }
@@ -655,13 +659,25 @@ if (max(bedFile[,3] - bedFile[,2]) / min(bedFile[,3] - bedFile[,2]) > 16) {
   lengthBasedNorm = F
 }
 
-lst <- gc_and_sample_size_normalise(bedFile, normal)
-if (nrow(lst[[3]]) > 0) {
-  toBind = cbind(lst[[3]], rep("GCnormFailed", nrow(lst[[3]])))
+# sample by sample, in place: the cohort matrix is not copied (150 genomes in 1 kb windows are 3.5 GB)
+gcPlan = gcNormalisationPlan(bedFile)
+gcWeights = matrix(1, nrow=length(gcPlan$gcs), ncol=ncol(normal))
+for (sampleColumn in seq_len(ncol(normal))) {
+  normalisedSample = gcNormaliseSample(normal[,sampleColumn], gcPlan)
+  normal[,sampleColumn] = normalisedSample$coverage
+  if (!is.null(normalisedSample$weights)) gcWeights[,sampleColumn] = normalisedSample$weights
+}
+reportGcWeights(gcWeights)
+regionsKeptByGc = !is.na(gcPlan$gcOfRegion)
+bedFileAfterGc = bedFile
+if (any(!regionsKeptByGc)) {
+  toBind = cbind(bedFile[!regionsKeptByGc,], rep("GCnormFailed", sum(!regionsKeptByGc)))
   colnames(toBind)[ncol(toBind)] = "Description"
   bedPositionsThatWillBeFiltered = rbind(bedPositionsThatWillBeFiltered, toBind)
+  normal = subsetRegions(normal, which(regionsKeptByGc))
+  bedFileAfterGc = bedFile[regionsKeptByGc,]
 }
-normal <- lst[[1]]
+rm(gcPlan, gcWeights, normalisedSample, regionsKeptByGc)
 if (framework == "somatic") {
   if (frameworkDataTypes == "covdepthBAF" & !opt$onlyTumor) {
     if (lengthBasedNorm)
@@ -672,10 +688,12 @@ if (framework == "somatic") {
     lst <- gc_and_sample_size_normalise(bedFile, tumor)
   }
   tumor <- lst[[1]]
-  bedFile <- lst[[2]]
+  rm(lst)
+  bedFile <- bedFileAfterGc
   writeOutLevelOfNoiseVersusCoverage(avgDepthTumorOn, tumor, bedFile, paste0(opt$out, "/ontargetTumor.summary.xls"))
 }
-bedFile <- lst[[2]]
+bedFile <- bedFileAfterGc
+rm(bedFileAfterGc)
 writeOutLevelOfNoiseVersusCoverage(avgDepthNormalOn, normal, bedFile, paste0(opt$out, "/ontargetNormal.summary.xls"))
 
 
@@ -694,6 +712,7 @@ if (frameworkOff == "offtarget" | frameworkOff == "offtargetGermline") {
     writeOutLevelOfNoiseVersusCoverage(avgDepthTumorOff, tumorOff, bedFileOfftarget, paste0(opt$out, "/offtargetTumor.summary.xls"))
   }
   bedFileOfftarget <- lst[[2]]
+  rm(lst)
   writeOutLevelOfNoiseVersusCoverage(avgDepthNormalOff, normalOff, bedFileOfftarget, paste0(opt$out, "/offtargetNormal.summary.xls"))
 }
 
@@ -713,7 +732,7 @@ if (length(regionsToFilerOutOn)>0) {
   toBind = cbind(bedFile[regionsToFilerOutOn,], rep("SystematicallyLowCov", length(regionsToFilerOutOn)))
   colnames(toBind)[ncol(toBind)] = "Description"
   bedPositionsThatWillBeFiltered = rbind(bedPositionsThatWillBeFiltered, toBind)
-  normal = normal[-regionsToFilerOutOn,] + 10**-20
+  normal = subsetRegions(normal, setdiff(seq_len(nrow(normal)), regionsToFilerOutOn), shift = 10**-20)
   if (framework == "somatic") {
     tumor = tumor[-regionsToFilerOutOn,] + 10**-20
   }
@@ -760,7 +779,7 @@ if (frameworkTrios == "trios") {
   trios <- unique(trios)
   colnames(trios) <- c("Kid","Mother","Father")
 }
-sdsForQC = apply(sqrt(normal[which(!bedFile[,1] %in% c("chrX","chrY")),]), 2, mad)
+sdsForQC = statisticOfSamples(normal, function(coverageOfSample) mad(sqrt(coverageOfSample)), which(!bedFile[,1] %in% c("chrX","chrY")))
 samplesToFilterOut = which(sdsForQC < 0.005 | sdsForQC > 0.5)
 if (length(samplesToFilterOut) > 0) {
   print(paste("Germline samples", colnames(normal)[samplesToFilterOut], "did not pass QC due to high level of noise"))
@@ -794,13 +813,17 @@ if (is.null(opt$clusterProvided)) {
 }
 
 orderOfBedFile <- order(bedFile[,1], as.numeric(bedFile[,2]))
-bedFile = bedFile[orderOfBedFile,]
-normal = normal[orderOfBedFile,]
+if (is.unsorted(orderOfBedFile)) {
+  bedFile = bedFile[orderOfBedFile,]
+  normal = subsetRegions(normal, orderOfBedFile)
+}
 
 
 
 print(paste("Gender estimation started", Sys.time()))
-genderOfSamplesCohort <- Determine.gender(sqrt(normal), bedFile)
+# only chrX and chrY are used for the sex
+regionsOnSexChroms = which(bedFile[,1] %in% c("chrX", "chrY"))
+genderOfSamplesCohort <- Determine.gender(sqrt(normal[regionsOnSexChroms,,drop=F]), bedFile[regionsOnSexChroms,,drop=F])
 
 if (opt$sex != "" & !is.null(opt$normalSample)) {
   if (opt$normalSample %in% names(genderOfSamplesCohort)) {
@@ -851,7 +874,16 @@ if (framework == "germline") {
       }
     }
     
-    coverage <- sqrt(normal[,samplesToAnalyse])
+    if (length(samplesToAnalyse) == ncol(normal)) {
+      coverage <- normal
+    } else {
+      coverage <- normal[,samplesToAnalyse]
+    }
+    # the last cluster does not need the cohort matrix any more, only its sample names
+    if (cluster == tail(unique(clustering), 1)) {
+      normal = normal[0,,drop=F]
+    }
+    for (sampleColumn in seq_len(ncol(coverage))) coverage[,sampleColumn] = sqrt(coverage[,sampleColumn])
     genderOfSamples = genderOfSamplesCohort[samplesToAnalyse]
     outliersByClustering = outliersByClusteringCohort[samplesToAnalyse]
     if (frameworkOff == "offtargetGermline") {
@@ -890,8 +922,12 @@ if (framework == "germline") {
     
     print(paste("We start estimation of parameters of germline cohort. It may take some time. Cluster of samples being analysed:", cluster, Sys.time()))
     mediansAndSds = calculateLocationAndScale(bedFile, coverage, genderOfSamples, autosomes)
-    coverage.normalised = sweep(coverage, 1, mediansAndSds[[1]][,1] + 10**-40, FUN="/")
+    # in place, column by column
+    coverage.normalised = coverage
     rm(coverage)
+    for (sampleColumn in seq_len(ncol(coverage.normalised))) {
+      coverage.normalised[,sampleColumn] = coverage.normalised[,sampleColumn] / (mediansAndSds[[1]][,1] + 10**-40)
+    }
 	
 
 	if (opt$denoise > 0 & opt$onlyTumor) {
@@ -958,7 +994,9 @@ if (framework == "germline") {
     filterOutRegionsWithSmallMedians <- which(mediansAndSds[[1]][,1] > 0.3)
     sdsOfProbes = sdsOfProbes[filterOutRegionsWithSmallMedians]
     bedFileFiltered = bedFile[filterOutRegionsWithSmallMedians,]
-    coverage.normalised = coverage.normalised[filterOutRegionsWithSmallMedians,]
+    if (length(filterOutRegionsWithSmallMedians) < nrow(coverage.normalised)) {
+      coverage.normalised = subsetRegions(coverage.normalised, filterOutRegionsWithSmallMedians)
+    }
     print(paste("Amount of regions after low covered regions filtering (median < 0.3) in cluster", cluster, ":", round(100 * nrow(coverage.normalised) / numberOfRowsBeforeAllTheFiltrationNormal, digits = 3) ) )
     
     if (frameworkOff == "offtargetGermline") {

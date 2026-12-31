@@ -64,6 +64,8 @@ if (opt$mosaicism) {
   # centre and variance of every heterozygous SNV in the cohort (BAF files of the other samples)
   bafSiteReference = buildBafSiteReference(opt$bafFolder, colnames(coverage.normalised), bedFileFiltered, opt$mosaicMinRegions)
 }
+# free the temporary objects of the steps above before the sample processes are forked
+invisible(gc())
 print(paste("Calling started", Sys.time()))
 # Calling of germline samples. Samples are independent, so with a cluster they are called in
 # parallel, one forked process per sample (see parallelLapply() in generalHelpers.R).
