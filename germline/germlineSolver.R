@@ -64,8 +64,37 @@ if (opt$mosaicism) {
   # centre and variance of every heterozygous SNV in the cohort (BAF files of the other samples)
   bafSiteReference = buildBafSiteReference(opt$bafFolder, colnames(coverage.normalised), bedFileFiltered, opt$mosaicMinRegions)
 }
+# What is the same for every sample is prepared once here and shared by the forked sample processes: the bed
+# of all regions (on-target, or on- and off-target sorted together), the regions of every chromosome arm and of
+# every chromosome. The processes then only allocate vectors and matrices of the size of an arm.
+regionsOfArms <- function(bed) {
+  lapply(seq_along(left_borders), function(l) {
+    chrom = names(left_borders)[l]
+    regionsOfChrom = which(bed[,1] == ifelse(chrom == "chrXP", "chrX", chrom))
+    starts = as.numeric(bed[regionsOfChrom,2])
+    ends = as.numeric(bed[regionsOfChrom,3])
+    startOfChrom = 0
+    if (chrom == "chrX" & !is.na(startX)) {
+      startOfChrom = startX
+    }
+    list(regionsOfChrom[which(ends <= as.numeric(left_borders[[l]]) & starts >= startOfChrom)],
+         regionsOfChrom[which(starts >= as.numeric(right_borders[[l]]) & ends <= ends_of_chroms[[l]])])
+  })
+}
+armsOnTarget = regionsOfArms(bedFileFiltered)
+regionsOfChromsOnTarget = split(seq_len(nrow(bedFileFiltered)), as.character(bedFileFiltered[,1]))
+isPolymorphicRegion = rep(FALSE, nrow(bedFileFiltered))
+isPolymorphicRegion[positionsInPolymorphic] = TRUE
+if (frameworkOff == "offtargetGermline") {
+  bedOnAndOffTarget = rbind(bedFileFiltered, bedFileFilteredOfftarget)
+  orderOfBed = order(bedOnAndOffTarget[,1], as.numeric(bedOnAndOffTarget[,2]))
+  bedOnAndOffTarget = bedOnAndOffTarget[orderOfBed,]
+  armsOnAndOffTarget = regionsOfArms(bedOnAndOffTarget)
+  isPolymorphicOnAndOffTarget = c(isPolymorphicRegion, rep(FALSE, nrow(bedFileFilteredOfftarget)))[orderOfBed]
+  regionsOfChromsOffTarget = split(seq_len(nrow(bedFileFilteredOfftarget)), as.character(bedFileFilteredOfftarget[,1]))
+}
 # free the temporary objects of the steps above before the sample processes are forked
-invisible(gc())
+releaseFreedMemory()
 print(paste("Calling started", Sys.time()))
 # Calling of germline samples. Samples are independent, so with a cluster they are called in
 # parallel, one forked process per sample (see parallelLapply() in generalHelpers.R).
@@ -109,7 +138,6 @@ for (sam_no in samplesOfThisJob) {
   
   localSds = sdsOfProbes * sdsOfGermlineSamples[sam_no]
   localSds[which(localSds == 0)] = median(localSds)
-  sdsForOutput = localSds
   
   if (sam_no_off) {
     localSdsOff = sdsOfProbesOff * sdsOfGermlineSamplesOff[sam_no_off]
@@ -128,29 +156,20 @@ for (sam_no in samplesOfThisJob) {
   dict_to_output = c()
   
   
-  matrix_of_likeliks_for_FDR <- form_matrix_of_likeliks_one_sample(1, ncol(coverage.normalised), sam_no, localSds, coverage.normalised, sqrt(cn_states / 2))
-  if (!is.null(polymorphicRegions)) {
-    matrix_of_likeliks_for_FDR[positionsInPolymorphic,] = 0
-    matrix_of_likeliks_for_FDR[positionsInPolymorphic,main_initial_state] = 0
-  }
-  matrix_of_likeliks <- matrix_of_likeliks_for_FDR
-  
-  
-  
+  # coverage and noise level of all regions of this sample; the likelihoods are calculated arm by arm below
   if (sam_no_off) {
-    matrix_of_likeliks_off = form_matrix_of_likeliks_one_sample(1, ncol(coverage.normalised.off), sam_no_off, localSdsOff, coverage.normalised.off, sqrt(cn_states / 2))
-    globalBed = rbind(bedFileFiltered, bedFileFilteredOfftarget)
-    orderOfBed = order(globalBed[,1], as.numeric(globalBed[,2]))
-    globalBed = globalBed[orderOfBed,]
-    globalMatrixOfLikeliks = rbind(matrix_of_likeliks, matrix_of_likeliks_off)
-    globalMatrixOfLikeliks = globalMatrixOfLikeliks[orderOfBed,]
-    sdsForOutput = c(localSds, localSdsOff)[orderOfBed]
+    globalBed = bedOnAndOffTarget
+    globalArms = armsOnAndOffTarget
+    globalIsPolymorphic = isPolymorphicOnAndOffTarget
+    globalCoverage = c(coverage.normalised[,sam_no], coverage.normalised.off[,sam_no_off])[orderOfBed]
+    globalSds = c(localSds, localSdsOff)[orderOfBed]
   } else {
     globalBed = bedFileFiltered
-    globalMatrixOfLikeliks = matrix_of_likeliks
+    globalArms = armsOnTarget
+    globalIsPolymorphic = isPolymorphicRegion
+    globalCoverage = coverage.normalised[,sam_no]
+    globalSds = localSds
   }
-  
-  sizesOfPointsFromLocalSds <- 0.1 / localSds 
   
   
   
@@ -158,13 +177,11 @@ for (sam_no in samplesOfThisJob) {
   iterations = 0
   maxIteration = opt$maxNumIter
   vectorWithNumberOfOutliers <- c()
+  # only autosomes are used for the fraction of outliers
   vectorOfZScores = rep(0, nrow(bedFileFiltered))
-  vectorOfZScores[which(!bedFileFiltered[,1] %in% c("chrX","chrY"))] <- (coverage.normalised[which(!bedFileFiltered[,1] %in% c("chrX","chrY")),sam_no] - 1) / localSds
-  if (genderOfSamples[sam_no] == "F") {
-    vectorOfZScores[which(bedFileFiltered[,1] %in% c("chrX"))] <- c(vectorOfZScores, (coverage.normalised[which(bedFileFiltered[,1] %in% c("chrX")),sam_no] - 1) / localSds)
-  } else {
-    vectorOfZScores[which(bedFileFiltered[,1] %in% c("chrX","chrY"))] <- c(vectorOfZScores, (coverage.normalised[which(bedFileFiltered[,1] %in% c("chrX","chrY")),sam_no] - sqrt(1/2)) / localSds)
-  }
+  autosomalRegions = which(!bedFileFiltered[,1] %in% c("chrX","chrY"))
+  vectorOfZScores[autosomalRegions] <- (coverage.normalised[autosomalRegions,sam_no] - 1) / localSds[seq_along(autosomalRegions)]
+  rm(autosomalRegions)
   while (!numberOfCNVsIsSufficientlySmall & iterations < maxIteration) {
     initial_state = main_initial_state
     found_CNVs_total <- matrix(0, nrow=0, ncol=9)
@@ -188,27 +205,26 @@ for (sam_no in samplesOfThisJob) {
         local_cn_states = cn_states
         { # one pass per arm
           output_of_plots <-  paste0(folder_name, sample_name)
-          which_to_allow <- "NA"
-          which_to_allow_ontarget <- "NA"
-          startOfChrom = 0
-          if (chrom == "chrX" & !is.na(startX)) {
-            startOfChrom = startX
-          }
           if (chrom == "chrXP") {
             chrom = "chrX"
           }
-          if (k == 1) {
-            which_to_allow = which(globalBed[,1] == chrom & as.numeric(globalBed[,3]) <= as.numeric(left_borders[[l]]) &  as.numeric(globalBed[,2]) >= startOfChrom)
-            which_to_allow_ontarget = which(bedFileFiltered[,1] == chrom & as.numeric(bedFileFiltered[,3]) <= as.numeric(left_borders[[l]]) &  as.numeric(bedFileFiltered[,2]) >= startOfChrom)
-          } else {
-            which_to_allow = which(globalBed[,1] == chrom & as.numeric(globalBed[,2]) >= as.numeric(right_borders[[l]]) & as.numeric(globalBed[,3]) <= ends_of_chroms[[l]])
-            which_to_allow_ontarget = which(bedFileFiltered[,1] == chrom & as.numeric(bedFileFiltered[,2]) >= as.numeric(right_borders[[l]]) & as.numeric(bedFileFiltered[,3]) <= ends_of_chroms[[l]] )
-          }
+          # R would keep the temporary data of many arms before it frees any, in every process that runs in parallel.
+          # A quick collection (new objects only) after every arm keeps the processes small.
+          toyMatrixOfLikeliks = NULL; toybedFileFiltered = NULL
+          invisible(gc(full = FALSE))
+          which_to_allow = globalArms[[l]][[k]]
+          which_to_allow_ontarget = armsOnTarget[[l]][[k]]
           if (length(which_to_allow) <= 1) {
             next
           }
-          toyMatrixOfLikeliks = globalMatrixOfLikeliks[which_to_allow,]
+          toyMatrixOfLikeliks = form_matrix_of_likeliks_one_sample(1, length(which_to_allow), 1, globalSds[which_to_allow], matrix(globalCoverage[which_to_allow], ncol=1), sqrt(cn_states / 2))
+          if (any(globalIsPolymorphic[which_to_allow])) {
+            toyMatrixOfLikeliks[globalIsPolymorphic[which_to_allow],] = 0
+          }
           toybedFileFiltered = globalBed[which_to_allow,]
+          # taken from the table once, not again for every CNV
+          startsOnTarget = as.numeric(bedFileFiltered[which_to_allow_ontarget,2])
+          endsOnTarget = as.numeric(bedFileFiltered[which_to_allow_ontarget,3])
           found_CNVs <- as.matrix(find_all_CNVs(minimum_length_of_CNV, threshold, price_per_tile, initial_state, toyMatrixOfLikeliks, initial_state))
           found_CNVs_recall = NULL
           if (superRecallThreshold < opt$scoreG) {
@@ -232,7 +248,7 @@ for (sam_no in samplesOfThisJob) {
               startOfFoundCNV = as.numeric(toybedFileFiltered[found_CNVs[z,2], 2])
               endOfFoundCNV = as.numeric(toybedFileFiltered[found_CNVs[z,3], 3])
               
-              valuesInsideBed = which(bedFileFiltered[,1] == chrom & bedFileFiltered[,2] >= startOfFoundCNV & bedFileFiltered[,3] <= endOfFoundCNV)
+              valuesInsideBed = which_to_allow_ontarget[which(startsOnTarget >= startOfFoundCNV & endsOnTarget <= endOfFoundCNV)]
               if (length(valuesInsideBed) > 1) {
                 listForLikeliks = form_matrix_of_likeliks_one_sample_with_cov(1, ncol(coverage.normalised), sam_no, localSds[valuesInsideBed], coverage.normalised[valuesInsideBed,,drop=F], sqrt(local_cn_states / 2), covarianceTree, bedFileFiltered[valuesInsideBed,], threshold)
                 if (!is.null(listForLikeliks)) {
@@ -247,24 +263,23 @@ for (sam_no in samplesOfThisJob) {
             
           }
           
-          toySizesOfPointsFromLocalSds = sizesOfPointsFromLocalSds[which_to_allow]
+          toySizesOfPointsFromLocalSds = 0.1 / localSds[which_to_allow]
           toyCoverageGermline = coverage.normalised[which_to_allow_ontarget,sam_no]
-          toyCoverageGermlineCohort = coverage.normalised[which_to_allow_ontarget,,drop=F]
           
           if (nrow(found_CNVs) > 0) {
             alleleFrequency = rep(1 / ncol(coverage.normalised), nrow(found_CNVs))
             for (i in 1:nrow(found_CNVs)) {
-              whichOnTarget = which(as.numeric(bedFileFiltered[which_to_allow_ontarget,2]) >= as.numeric(toybedFileFiltered[found_CNVs[i,2],2]) &
-                                      as.numeric(bedFileFiltered[which_to_allow_ontarget,3]) <= as.numeric(toybedFileFiltered[found_CNVs[i,3],3])
+              whichOnTarget = which(startsOnTarget >= as.numeric(toybedFileFiltered[found_CNVs[i,2],2]) &
+                                      endsOnTarget <= as.numeric(toybedFileFiltered[found_CNVs[i,3],3])
               )
               cnState = local_cn_states[found_CNVs[i,4]]
               if (chrom %in% c("chrX", "chrY")) {
                 allowedSamples <- which(genderOfSamples == genderOfSamples[sam_no])
               } else {
-                allowedSamples = 1:ncol(toyCoverageGermlineCohort)
+                allowedSamples = 1:ncol(coverage.normalised)
               }
               if (length(whichOnTarget) > 0) {
-                mediansOfCoveragesInsideTheCohort <- apply(toyCoverageGermlineCohort[whichOnTarget,allowedSamples,drop=F], 2, median)
+                mediansOfCoveragesInsideTheCohort <- apply(coverage.normalised[which_to_allow_ontarget[whichOnTarget],allowedSamples,drop=F], 2, median)
                 if (cnState < 2 ) {
                   alleleFrequency[i] = length(which(mediansOfCoveragesInsideTheCohort < (1 - (1 - sqrt(1/2)) / 2))) / length(allowedSamples)
                 }
@@ -294,7 +309,7 @@ for (sam_no in samplesOfThisJob) {
           ### IGV PLOTTING
           # coverage of all data points (on- and off-target) of this arm, used by the IGV tracks and plotFoundCNVs()
           if (sam_no_off) {
-            toyCoverageGermline = c(coverage.normalised[,sam_no], coverage.normalised.off[,sam_no_off])[orderOfBed][which_to_allow]
+            toyCoverageGermline = globalCoverage[which_to_allow]
           }
           if (opt$visulizationIGV) {
             if(opt$debug) {
@@ -305,7 +320,7 @@ for (sam_no in samplesOfThisJob) {
             outputFileNameDots <- paste0(folder_name, sample_name, "/", sample_name, "_cov.seg")
             reverseFunctionUsedToTransform = function(x, chrom) {return((2 * x ** 2))}
             outputSegmentsAndDotsFromListOfCNVs(toybedFileFiltered, found_CNVs, start, end, outputFileNameCNVs, 
-                                                outputFileNameDots, sample_name, toyCoverageGermline, reverseFunctionUsedToTransform, local_cn_states, sdsForOutput[which_to_allow], outputQCFailed)
+                                                outputFileNameDots, sample_name, toyCoverageGermline, reverseFunctionUsedToTransform, local_cn_states, globalSds[which_to_allow], outputQCFailed)
             outputQCFailed = F
             if(opt$debug) {
               print("END OF IGV PLOTTING")
@@ -364,7 +379,8 @@ for (sam_no in samplesOfThisJob) {
   pvaluesForCNVs <- rep(NA, nrow(found_CNVs_total))
   if (nrow(found_CNVs_total) > 0) {
     for (i in 1:nrow(found_CNVs_total)) {
-      coordsInBedOn = which(bedFileFiltered[,1] == found_CNVs_total[i,1] & as.numeric(bedFileFiltered[,2]) >= as.numeric(found_CNVs_total[i,2]) & as.numeric(bedFileFiltered[,3]) <= as.numeric(found_CNVs_total[i,3]))
+      regionsOfChrom = regionsOfChromsOnTarget[[found_CNVs_total[i,1]]]
+      coordsInBedOn = regionsOfChrom[which(as.numeric(bedFileFiltered[regionsOfChrom,2]) >= as.numeric(found_CNVs_total[i,2]) & as.numeric(bedFileFiltered[regionsOfChrom,3]) <= as.numeric(found_CNVs_total[i,3]))]
       if (length(coordsInBedOn) > 0) {
         valueOfSample = median(coverage.normalised[coordsInBedOn,sam_no])
         if (!chrom %in% c("chrX","chrY")) {
@@ -377,7 +393,8 @@ for (sam_no in samplesOfThisJob) {
         pvaluesForCNVs[i] = pval
       } else {
         if (sam_no_off > 0) {
-          coordsInBedOff = which(bedFileFilteredOfftarget[,1] == found_CNVs_total[i,1] & as.numeric(bedFileFilteredOfftarget[,2]) >= as.numeric(found_CNVs_total[i,2]) & as.numeric(bedFileFilteredOfftarget[,3]) <= as.numeric(found_CNVs_total[i,3]))
+          regionsOfChrom = regionsOfChromsOffTarget[[found_CNVs_total[i,1]]]
+          coordsInBedOff = regionsOfChrom[which(as.numeric(bedFileFilteredOfftarget[regionsOfChrom,2]) >= as.numeric(found_CNVs_total[i,2]) & as.numeric(bedFileFilteredOfftarget[regionsOfChrom,3]) <= as.numeric(found_CNVs_total[i,3]))]
           if (length(coordsInBedOff) > 0) {
             valueOfSample = median(coverage.normalised.off[coordsInBedOff,sam_no_off])
             if (!chrom %in% c("chrX","chrY")) {
@@ -399,6 +416,9 @@ for (sam_no in samplesOfThisJob) {
   
   ### FDR
   if (as.numeric(opt$fdrGermline) != 0) {
+    # the permutations need the likelihoods of all on-target regions
+    matrix_of_likeliks_for_FDR <- form_matrix_of_likeliks_one_sample(1, nrow(coverage.normalised), sam_no, localSds, coverage.normalised, sqrt(cn_states / 2))
+    matrix_of_likeliks_for_FDR[isPolymorphicRegion,] = 0
     positionsToExclude = c()
     for (z in 1:nrow(found_CNVs_total)) {
       if (as.numeric(found_CNVs_total[z,5] > 200)) {

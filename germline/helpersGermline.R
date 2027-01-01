@@ -427,6 +427,28 @@ likelihoodOfTwoVariables <- function(var1, var2, covariance, mean1, mean2, x1, x
 
 
 
+# The fitted ctree object keeps the training data and, in every node, the weights and split statistics of all
+# regions (3.5 GB for 3 million regions). Only the splits and the predictions of the leaves are kept.
+# predictCorrelationTree() gives the same values as party::Predict().
+compactCorrelationTree <- function(node) {
+  if (node$terminal) return(list(prediction = as.numeric(node$prediction)))
+  children = list(compactCorrelationTree(node$left), compactCorrelationTree(node$right))
+  if (node$psplit$toleft == 0) children = rev(children)
+  # left: values <= splitpoint
+  list(variable = names(node$criterion$statistic)[node$psplit$variableID], splitpoint = as.numeric(node$psplit$splitpoint),
+       left = children[[1]], right = children[[2]])
+}
+
+predictCorrelationTree <- function(node, newData) {
+  if (is.null(node$variable)) return(rep(node$prediction, nrow(newData)))
+  goesLeft = newData[,node$variable] <= node$splitpoint
+  result = rep(0, nrow(newData))
+  if (any(goesLeft)) result[goesLeft] = predictCorrelationTree(node$left, newData[goesLeft,,drop=F])
+  if (any(!goesLeft)) result[!goesLeft] = predictCorrelationTree(node$right, newData[!goesLeft,,drop=F])
+  result
+}
+
+
 returnTreeForCorrelation <- function(coverage.normalised.local, sdsOfGermlineSamples, sdsOfProbes, bedFileFilteredTmp) {
   covariancesClose = rep(0, nrow(coverage.normalised.local))
   distnacesClose = rep(-1, nrow(coverage.normalised.local))
@@ -484,7 +506,7 @@ returnTreeForCorrelation <- function(coverage.normalised.local, sdsOfGermlineSam
   }
   
   
-  return(fit)
+  return(compactCorrelationTree(fit@tree))
 }
 
 
@@ -520,7 +542,7 @@ form_matrix_of_likeliks_one_sample_with_cov <- function(i, j, k, sds, resid, cn_
     return(-2 * log(value))
   })
   
-  covariancesForWholeDataset <- Predict(covarianceTree, datasetToPredice)
+  covariancesForWholeDataset <- predictCorrelationTree(covarianceTree, datasetToPredice)
   smallDistances = which(covariancesForWholeDataset > 0.1 & distancesToPredict < 1000)
   if (length(smallDistances) > 0) {
     distancesToPredict = distancesToPredict[smallDistances]
