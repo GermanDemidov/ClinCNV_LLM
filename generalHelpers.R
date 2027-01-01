@@ -132,6 +132,14 @@ startsWith <- function(x, prefix) {
 
 
 
+# Frees unused R objects and gives their memory back to the operating system. On Linux the C library otherwise
+# keeps much of it, and every process forked afterwards makes its own copy of these unused pages when it reuses them.
+releaseFreedMemory <- function() {
+  # R gives back its empty pages of small objects only at every second collection
+  for (i in 1:2) gc()
+  if (Rcpp_global) returnFreedMemoryToSystem()
+}
+
 ReadFileFast <- function(fileName, header=T) {
   if (header) {
     colnames <- strsplit(readLines(fileName, n=1), "\t")[[1]]
@@ -568,21 +576,34 @@ intersectionOfTwoIntervals = function(start1, end1, start2, end2) {
   }
 }
 
+# Column sums of matr[from:to,] - matr[from:to, state]; the C++ version does not build these matrices
+sweptColSums <- function(matr, from, to, state) {
+  if (Rcpp_global & is.double(matr)) return(sweptColSumsCpp(matr, from, to, state))
+  colSums(matr[from:to,,drop=F] - matr[from:to,state])
+}
+
+# With Rcpp the rows of a rejected candidate are scaled in place: matrix_of_likeliks_local has to be a copy
+# that only the caller uses, as in find_all_CNVs().
 find_one_CNV <- function(j, k, main_state, threshold, matrix_of_likeliks_local, min_CNV_len, blocked_states) {
   # sweeping the likelihoods
-  subset_matrix <- -1 * matrix_of_likeliks_local[j:k,,drop=F]
-  matrix_of_BFs <- subset_matrix - subset_matrix[,main_state]
+  # The C++ version calculates the swept values on the fly. Building matrix_of_BFs again for every candidate
+  # left gigabytes of temporary matrices in the processes that call samples in parallel.
+  useCpp = Rcpp_global & is.double(matrix_of_likeliks_local)
+  if (!useCpp) {
+    subset_matrix <- -1 * matrix_of_likeliks_local[j:k,,drop=F]
+    matrix_of_BFs <- subset_matrix - subset_matrix[,main_state]
+  }
   coords_of_CNVs <- c(0,0,0,0)
   best_bf <- 0
   value <- threshold
-  sequence_for_iteration = seq(1:ncol(matrix_of_BFs))
+  sequence_for_iteration = seq(1:ncol(matrix_of_likeliks_local))
   sequence_for_iteration = setdiff(sequence_for_iteration, c(blocked_states, main_state))
   # One Kadane scan per copy-number state takes microseconds, so this runs sequentially:
   # sending matrix_of_BFs to cluster workers (as the former foreach %dopar% did on every
   # call) cost far more than the computation itself.
-  if (Rcpp_global & is.double(matrix_of_BFs) & length(sequence_for_iteration) > 0) {
+  if (useCpp & length(sequence_for_iteration) > 0) {
     # all states in one C++ call, same results as the line below
-    detectedCNVs = maxSubArraySumColumns(matrix_of_BFs, as.integer(sequence_for_iteration))
+    detectedCNVs = maxSubArraySumSwept(matrix_of_likeliks_local, j, k, main_state, as.integer(sequence_for_iteration))
   } else {
     detectedCNVs = t(vapply(sequence_for_iteration, function(i) {as.numeric(maxSubArraySum(matrix_of_BFs[,i]))}, numeric(3)))
   }
@@ -593,16 +614,28 @@ find_one_CNV <- function(j, k, main_state, threshold, matrix_of_likeliks_local, 
     start = resultCNV[2]
     end = resultCNV[3]
     factor = resultCNV[1] / (threshold - 1)
-    matrix_of_likeliks_local[(j + resultCNV[2] - 1):(j + resultCNV[3] - 1),] = as.matrix(matrix_of_likeliks_local[(j + resultCNV[2] - 1):(j + resultCNV[3] - 1),] / factor)
-    if (end == start & min_CNV_len > 3)
-      matrix_of_likeliks_local[start,] = 0
-    subset_matrix <- -1 * matrix_of_likeliks_local[j:k,,drop=F]
-    matrix_of_BFs <- subset_matrix - subset_matrix[,main_state]
+    if (useCpp) {
+      divideRowsInPlace(matrix_of_likeliks_local, j + resultCNV[2] - 1, j + resultCNV[3] - 1, factor)
+      if (end == start & min_CNV_len > 3)
+        setRowToZeroInPlace(matrix_of_likeliks_local, start)
+    } else {
+      matrix_of_likeliks_local[(j + resultCNV[2] - 1):(j + resultCNV[3] - 1),] = as.matrix(matrix_of_likeliks_local[(j + resultCNV[2] - 1):(j + resultCNV[3] - 1),] / factor)
+      if (end == start & min_CNV_len > 3)
+        matrix_of_likeliks_local[start,] = 0
+    }
+    if (!useCpp) {
+      subset_matrix <- -1 * matrix_of_likeliks_local[j:k,,drop=F]
+      matrix_of_BFs <- subset_matrix - subset_matrix[,main_state]
+    }
     statesToRecalculate = c()
     for (i in 1:nrow(detectedCNVs)) {
       if (intersectionOfTwoIntervals(detectedCNVs[i,2], detectedCNVs[i,3], start, end) >= 0) {
         statesToRecalculate = c(statesToRecalculate, i)
-        detectedCNVs[i,] = maxSubArraySum(matrix_of_BFs[,sequence_for_iteration[i]])
+        if (useCpp) {
+          detectedCNVs[i,] = maxSubArraySumSwept(matrix_of_likeliks_local, j, k, main_state, as.integer(sequence_for_iteration[i]))
+        } else {
+          detectedCNVs[i,] = maxSubArraySum(matrix_of_BFs[,sequence_for_iteration[i]])
+        }
       }
     }
     resultCNV = detectedCNVs[which.max(detectedCNVs[,1]),]
@@ -620,6 +653,8 @@ find_one_CNV <- function(j, k, main_state, threshold, matrix_of_likeliks_local, 
 
 
 find_all_CNVs <- function(minimum_length_of_CNV, threshold, price_per_tile, initial_state, matrix_of_likeliks_local, very_initial_state, blocked_states=c(), penalties=c()) {
+  # own copy, which find_one_CNV() may change in place
+  if (Rcpp_global & is.double(matrix_of_likeliks_local)) matrix_of_likeliks_local = copyOfMatrix(matrix_of_likeliks_local)
   vector_of_regions <- matrix(c(-10, 1, nrow(matrix_of_likeliks_local), initial_state), nrow=1, ncol=4)
   found_CNVs <- matrix(nrow=0, ncol=11)
   i = 1
@@ -658,7 +693,7 @@ find_all_CNVs <- function(minimum_length_of_CNV, threshold, price_per_tile, init
       factor = found_CNV[1] / (threshold - 1)
       matrix_of_likeliks_local[found_CNV[2]:found_CNV[3],] = as.matrix(matrix_of_likeliks_local[found_CNV[2]:found_CNV[3],] / factor)
 
-      matrix_for_calculations <- colSums(matrix_of_likeliks_local[start:end,,drop=F] - matrix_of_likeliks_local[start:end, initial_state])
+      matrix_for_calculations <- sweptColSums(matrix_of_likeliks_local, start, end, initial_state)
       determined_state <- which.min(matrix_for_calculations)
       BF <- -1 * min(matrix_for_calculations)
       current_region_to_look_for_CNVs <- c(BF, start, end, determined_state)
@@ -673,14 +708,14 @@ find_all_CNVs <- function(minimum_length_of_CNV, threshold, price_per_tile, init
         vector_of_regions <- rbind(vector_of_regions, found_CNV)
       }
       if (start_of_CNV - start >= minimum_length_of_CNV) { # if left part is big enough to add! CAUTION!!!
-        matrix_for_calculations <- colSums(matrix_of_likeliks_local[start:max(start, start_of_CNV - 1),,drop=F] - matrix_of_likeliks_local[start:max(start, start_of_CNV - 1), current_region_to_look_for_CNVs[4]])
+        matrix_for_calculations <- sweptColSums(matrix_of_likeliks_local, start, max(start, start_of_CNV - 1), current_region_to_look_for_CNVs[4])
         determined_state <- which.min(matrix_for_calculations)
         BF <- -1 * min(matrix_for_calculations)
         left_part <- c(BF, start, start_of_CNV - 1, determined_state)
         vector_of_regions <- rbind(vector_of_regions, left_part)
       }
       if (end - end_of_CNV >= minimum_length_of_CNV) { # if right part is big enough to add! CAUTION!!!
-        matrix_for_calculations <- colSums(matrix_of_likeliks_local[min(end, end_of_CNV + 1):end,,drop=F] - matrix_of_likeliks_local[min(end, end_of_CNV + 1):end, current_region_to_look_for_CNVs[4]])
+        matrix_for_calculations <- sweptColSums(matrix_of_likeliks_local, min(end, end_of_CNV + 1), end, current_region_to_look_for_CNVs[4])
         determined_state <- which.min(matrix_for_calculations)
         BF <- -1 * min(matrix_for_calculations)
         right_part <- c(BF, end_of_CNV + 1, end, determined_state)
@@ -1029,7 +1064,17 @@ if (Rcpp_global) {
   sourceCpp(code='#include <Rcpp.h>
 #include <algorithm>
 #include <vector>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 using namespace Rcpp;
+
+// [[Rcpp::export]]
+void returnFreedMemoryToSystem() {
+#ifdef __GLIBC__
+  malloc_trim(0);
+#endif
+}
 
 // [[Rcpp::export]]
 NumericVector maxSubArraySum(NumericVector x) {
@@ -1098,15 +1143,68 @@ NumericMatrix likelihoodMatrixFromTable(NumericVector values, NumericVector sds,
   return out;
 }
 
-// maxSubArraySum (above) for the given columns (1-based) of a matrix: row r is maxSubArraySum(x[, columns[r]])
+// maxSubArraySum (above) of -x[j:k, column] + x[j:k, mainState] for the given columns (all indices 1-based), without
+// building that matrix: row r of the result belongs to columns[r]
 // [[Rcpp::export]]
-NumericMatrix maxSubArraySumColumns(NumericMatrix x, IntegerVector columns) {
+NumericMatrix maxSubArraySumSwept(NumericMatrix x, double j, double k, int mainState, IntegerVector columns) {
   NumericMatrix out(columns.size(), 3);
+  R_xlen_t first = (R_xlen_t) j - 1;
+  R_xlen_t n = (R_xlen_t) k - first;
+  if (first < 0 || n < 0 || first + n > x.nrow()) stop("regions outside of the likelihood matrix");
+  const double *mainColumn = &x[0] + (R_xlen_t) (mainState - 1) * x.nrow() + first;
   for (R_xlen_t r = 0; r < columns.size(); ++r) {
-    NumericVector result = maxSubArraySum(x(_, columns[r] - 1));
-    out(r, 0) = result[0];
-    out(r, 1) = result[1];
-    out(r, 2) = result[2];
+    const double *column = &x[0] + (R_xlen_t) (columns[r] - 1) * x.nrow() + first;
+    double bestSoFar = 0, bestNow = 0;
+    R_xlen_t startNow = -1, startSoFar = -1, stopSoFar = -1;
+    for (R_xlen_t i = 0; i < n; ++i) {
+      double value = bestNow + (-column[i] - -mainColumn[i]);
+      if (value > 0) {
+        if (std::fabs(bestNow) < std::numeric_limits<double>::epsilon()) startNow = i;
+        bestNow = value;
+      } else {
+        bestNow = 0;
+      }
+      if (bestNow > bestSoFar) {
+        bestSoFar = bestNow;
+        stopSoFar = i;
+        startSoFar = startNow;
+      }
+    }
+    out(r, 0) = bestSoFar;
+    out(r, 1) = startSoFar + 1;
+    out(r, 2) = stopSoFar + 1;
+  }
+  return out;
+}
+
+// [[Rcpp::export]]
+NumericMatrix copyOfMatrix(NumericMatrix x) {
+  return clone(x);
+}
+
+// rows from..to (1-based) of x are divided by factor, without a copy of x
+// [[Rcpp::export]]
+void divideRowsInPlace(NumericMatrix x, double from, double to, double factor) {
+  if (from < 1 || to > x.nrow()) stop("regions outside of the likelihood matrix");
+  for (int c = 0; c < x.ncol(); ++c)
+    for (R_xlen_t i = (R_xlen_t) from - 1; i < (R_xlen_t) to; ++i) x(i, c) /= factor;
+}
+
+// [[Rcpp::export]]
+void setRowToZeroInPlace(NumericMatrix x, double row) {
+  if (row < 1 || row > x.nrow()) stop("region outside of the likelihood matrix");
+  for (int c = 0; c < x.ncol(); ++c) x((R_xlen_t) row - 1, c) = 0;
+}
+
+// colSums(x[from:to,] - x[from:to, state]) (1-based), summed as R does in long double
+// [[Rcpp::export]]
+NumericVector sweptColSumsCpp(NumericMatrix x, double from, double to, int state) {
+  if (from < 1 || to > x.nrow() || from > to) stop("regions outside of the likelihood matrix");
+  NumericVector out(x.ncol());
+  for (int c = 0; c < x.ncol(); ++c) {
+    long double sum = 0;
+    for (R_xlen_t i = (R_xlen_t) from - 1; i < (R_xlen_t) to; ++i) sum += x(i, c) - x(i, state - 1);
+    out[c] = (double) sum;
   }
   return out;
 }
