@@ -428,7 +428,6 @@ likelihoodOfTwoVariables <- function(var1, var2, covariance, mean1, mean2, x1, x
 
 
 returnTreeForCorrelation <- function(coverage.normalised.local, sdsOfGermlineSamples, sdsOfProbes, bedFileFilteredTmp) {
-  coverageNormalisedBySds = sweep(coverage.normalised.local - 1, 2, sdsOfGermlineSamples, FUN="/")
   covariancesClose = rep(0, nrow(coverage.normalised.local))
   distnacesClose = rep(-1, nrow(coverage.normalised.local))
   sumOfLengths = rep(-1, nrow(coverage.normalised.local))
@@ -442,8 +441,8 @@ returnTreeForCorrelation <- function(coverage.normalised.local, sdsOfGermlineSam
   chroms = bedFileFilteredTmp[,1]
   starts = bedFileFilteredTmp[,2]
   ends = bedFileFilteredTmp[,3]
-  if (nrow(coverageNormalisedBySds) > 1) {
-    candidates = 2:nrow(coverageNormalisedBySds)
+  if (nrow(coverage.normalised.local) > 1) {
+    candidates = 2:nrow(coverage.normalised.local)
     pairs = candidates[!chroms[candidates] %in% c("chrX","chrY") & chroms[candidates] == chroms[candidates - 1]]
   } else {
     pairs = c()
@@ -451,10 +450,15 @@ returnTreeForCorrelation <- function(coverage.normalised.local, sdsOfGermlineSam
   if (length(pairs) > 0) {
     left = pairs - 1
     square_root_of_two <- sqrt(2)
-    first_component = coverageNormalisedBySds[left,,drop=F] / (square_root_of_two * sdsOfProbes[left])
-    second_component = coverageNormalisedBySds[pairs,,drop=F] / (square_root_of_two * sdsOfProbes[pairs])
-    var_of_u = rowQn(first_component + second_component) ** 2
-    var_of_v = rowQn(first_component - second_component) ** 2
+    var_of_u = rep(0, length(pairs))
+    var_of_v = rep(0, length(pairs))
+    # blocks of pairs, so that only a small part of the cohort matrix is copied at a time
+    for (block in split(seq_along(pairs), (seq_along(pairs) - 1) %/% 20000)) {
+      first_component = sweep(coverage.normalised.local[left[block],,drop=F] - 1, 2, sdsOfGermlineSamples, FUN="/") / (square_root_of_two * sdsOfProbes[left[block]])
+      second_component = sweep(coverage.normalised.local[pairs[block],,drop=F] - 1, 2, sdsOfGermlineSamples, FUN="/") / (square_root_of_two * sdsOfProbes[pairs[block]])
+      var_of_u[block] = rowQn(first_component + second_component) ** 2
+      var_of_v[block] = rowQn(first_component - second_component) ** 2
+    }
     rm(first_component, second_component)
     correlations = (var_of_u - var_of_v) / (var_of_u + var_of_v + 10**-10)
     correlations[which(sdsOfProbes[left] == 0 | sdsOfProbes[pairs] == 0)] = 0
@@ -563,7 +567,9 @@ medianWithoutHomozygous <- function(x) {
 calculateLocationAndScale <- function(bedFile, coverage, genderOfSamples, autosomes, polymorphic = F) {
   whichSamplesUsed = 1:ncol(coverage)
   mediansResult = rep(0, nrow(coverage))
-  coverage.normalised = coverage
+  # region medians; regions of a skipped chromosome keep 1. The centred coverage (coverage / divider - 1) is
+  # calculated per sample or per chromosome where it is needed, not kept as a second matrix
+  dividers = rep(1, nrow(coverage))
   # WE ASSUME THERE ARE ENOUGH SAMPLES OF BOTH GENDERS
   for (chrom in unique(bedFile[,1])) {
     whichSamplesUsed = 1:ncol(coverage)
@@ -596,16 +602,16 @@ calculateLocationAndScale <- function(bedFile, coverage, genderOfSamples, autoso
     if (chrom == "chrY" & length(which(genderOfSamples == "M")) > 2) {
       medians = sqrt(2) * medians
     }
-    coverage.normalised[which(bedFile[,1] == chrom),] =  sweep(coverage[which(bedFile[,1] == chrom),,drop=F], 1, medians + 10**-40, FUN="/")
+    dividers[which(bedFile[,1] == chrom)] = medians + 10**-40
     mediansResult[which(bedFile[,1] == chrom)] = medians
   }
   
-  coverage.normalised = coverage.normalised - 1
-  sdsOfGermlineSamplesTmp = apply(coverage.normalised[autosomes,,drop=F], 2, Qn)
+  sdsOfGermlineSamplesTmp = statisticOfSamples(coverage, function(coverageOfSample) Qn(coverageOfSample / dividers[autosomes] - 1), autosomes)
   sdsResults = c()
   for (chrom in unique(bedFile[,1])) {
     whichSamplesUsed = 1:ncol(coverage)
-    coveragesToDealWith = coverage.normalised[which(bedFile[,1] == chrom),,drop=F]
+    regionsOfChrom = which(bedFile[,1] == chrom)
+    coveragesToDealWith = coverage[regionsOfChrom,,drop=F] / dividers[regionsOfChrom] - 1
     if (chrom == "chrX") {
       if (length(which(genderOfSamples == "F")) > 0.4 * length(which(genderOfSamples == "M"))) {
         whichSamplesUsed = which(genderOfSamples == "F")
@@ -687,18 +693,21 @@ returnClustering2 <- function(minNumOfElemsInCluster) {
   numOfElementsInCluster = (minNumOfElemsInCluster)
   outliersFromClustering = rep(FALSE, ncol(normal))
   
-  coverageForClustering = sqrt(normal[which(!bedFile[,1] %in% c("chrX","chrY")),])
-  sdsOfRegions <- apply(coverageForClustering, 1, mad)
+  # blocks of regions, then sample by sample: the cohort matrix is not copied
+  regionsForClustering = which(!bedFile[,1] %in% c("chrX","chrY"))
+  blocksOfRegions = split(regionsForClustering, (seq_along(regionsForClustering) - 1) %/% 50000)
+  sdsOfRegions <- unlist(lapply(blocksOfRegions, function(regions) apply(sqrt(normal[regions,,drop=F]), 1, mad)), use.names=F)
   potentiallyPolymorphicRegions <- which(sdsOfRegions > quantile(sdsOfRegions, 0.95) | sdsOfRegions < quantile(sdsOfRegions, 0.05))
-  
-  coverageForClustering = (coverageForClustering[-potentiallyPolymorphicRegions,])
-  
-  coverageForClustering = apply(coverageForClustering, 2, function(x) {runmed(x, 3)})
-  
-  
-  if (nrow(coverageForClustering) > 100000) {
-    coverageForClustering = coverageForClustering[sample(1:nrow(coverageForClustering), 100000),]
+  regionsForClustering = regionsForClustering[-potentiallyPolymorphicRegions]
+  # at most 100000 random regions, chosen after the smoothing over all of them
+  chosenRegions = seq_along(regionsForClustering)
+  if (length(regionsForClustering) > 100000) {
+    chosenRegions = sample(1:length(regionsForClustering), 100000)
   }
+  coverageForClustering = vapply(seq_len(ncol(normal)), function(j) {
+    as.numeric(runmed(sqrt(normal[regionsForClustering,j]), 3))[chosenRegions]
+  }, numeric(length(chosenRegions)))
+  colnames(coverageForClustering) = colnames(normal)
   
   
   

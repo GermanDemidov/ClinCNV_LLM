@@ -135,7 +135,10 @@ startsWith <- function(x, prefix) {
 ReadFileFast <- function(fileName, header=T) {
   if (header) {
     colnames <- strsplit(readLines(fileName, n=1), "\t")[[1]]
-    setnames(localDf <- as.data.frame(fread(fileName, skip=1, header=F, stringsAsFactors = F, sep="\t")), colnames)
+    localDf <- fread(fileName, skip=1, header=F, stringsAsFactors = F, sep="\t")
+    # setDF converts in place, as.data.frame would copy the table
+    setDF(localDf)
+    setnames(localDf, colnames)
   } else {
     localDf <- as.data.frame(fread(fileName, header=F, stringsAsFactors = F, sep="\t"))
   }
@@ -288,151 +291,148 @@ blendGcNormalisationFactors <- function(gcValues, factors, numberOfRegions, madO
 }
 
 
-gc_and_sample_size_normalise <- function(info, coverages, averageCoverage=T, allowedChroms=NULL) {
-  # allowedChroms is the list, index in the list = column in coverages
-  coverages[which(coverages < 10^-20)] <- (10^-20)
-  
-  if (!averageCoverage) {
-    for (i in 1:nrow(coverages)) {
-      coverages[i,] = coverages[i,] / (info[i,3] - info[i,2])
-    }
-  }
-  
-  autosomes <- which(!info[,1] %in% c("chrX", "chrY"))
-  
-
-  
-  coverages = log2(coverages)
-  
+# GC normalisation, one sample at a time. Everything here (medians per GC value, blending of sparse
+# GC values, correction) uses a single sample, so the cohort matrix never has to be copied: the caller
+# can replace its columns one by one (see the normalisation of `normal` in clinCNV.R).
+#
+# gcNormalisationPlan(): what depends only on the bed file. gcs: the GC values used, gcOfRegion: index
+# of the GC value of every region (NA = its GC value is removed), autosomalRegionsOfGcs: autosomal
+# regions of every GC value.
+gcNormalisationPlan <- function(info) {
   gcs <- info[,4]
   uniques_gcs <- unique(gcs)
-  uniquesGcsToExclude = c()
+  countsOfGcs = tabulate(match(gcs, uniques_gcs), nbins=length(uniques_gcs))
   if (opt$panelGC) {
     # GC values with few regions are kept and shrunk towards a smooth curve (blendGcNormalisationFactors).
     # A GC value is removed only if it has fewer than 3 regions, or if no GC value with >= 50 regions
     # lies within 0.05 (there the curve would be an extrapolation).
     empricial_criterion_for_exclusion = 3
     maxDistanceToPopulatedGc = 0.05
-    countsOfGcs = tabulate(match(gcs, uniques_gcs), nbins=length(uniques_gcs))
     populatedGcs = uniques_gcs[countsOfGcs >= 50]
-    nearPopulatedGc = sapply(uniques_gcs, function(g) any(abs(populatedGcs - g) <= maxDistanceToPopulatedGc + 1e-9))
-    uniquesGcsToExclude = which(countsOfGcs < empricial_criterion_for_exclusion | !nearPopulatedGc)
+    nearPopulatedGc = vapply(uniques_gcs, function(g) any(abs(populatedGcs - g) <= maxDistanceToPopulatedGc + 1e-9), TRUE)
+    uniques_gcs = uniques_gcs[countsOfGcs >= empricial_criterion_for_exclusion & nearPopulatedGc]
   } else {
-    # legacy behaviour (--panelGC FALSE), unchanged
+    # legacy behaviour (--panelGC FALSE)
     empricial_criterion_for_exclusion = 25
-    if (nrow(coverages) > 10000) {
+    if (nrow(info) > 10000) {
       empricial_criterion_for_exclusion = 50
     }
-    if (nrow(coverages) > 100000) {
+    if (nrow(info) > 100000) {
       empricial_criterion_for_exclusion = 100
     }
-    for (i in 1:length(uniques_gcs)) {
-      if (length(which(gcs == uniques_gcs[i])) < empricial_criterion_for_exclusion) {
-        uniquesGcsToExclude = c(uniquesGcsToExclude, i)
+    uniques_gcs = uniques_gcs[countsOfGcs >= empricial_criterion_for_exclusion]
+  }
+  gcOfRegion = match(gcs, uniques_gcs)
+  print(paste("Percentage of regions remained after GC correction:", sum(!is.na(gcOfRegion)) / length(gcs)))
+  autosomal = which(!info[,1] %in% c("chrX", "chrY") & !is.na(gcOfRegion))
+  list(gcs = uniques_gcs, gcOfRegion = gcOfRegion, allGcs = gcs,
+       autosomalRegionsOfGcs = split(autosomal, factor(gcOfRegion[autosomal], levels=seq_along(uniques_gcs))))
+}
+
+# Normalised coverage of one sample (all regions, those with a removed GC value are not corrected) and,
+# with --panelGC, the weight of the own estimate of every GC value. allowedRegions: regions to estimate
+# the GC medians from (tumors with BAFs), NULL = all autosomal regions.
+gcNormaliseSample <- function(coverage, plan, allowedRegions=NULL) {
+  coverage[which(coverage < 10^-20)] <- (10^-20)
+  coverage = log2(coverage)
+  numberOfGcs = length(plan$gcs)
+  factors = rep(NA_real_, numberOfGcs)
+  numberOfRegions = rep(0, numberOfGcs)
+  mads = rep(NA_real_, numberOfGcs)
+  if (!is.null(allowedRegions)) {
+    allowed = rep(FALSE, length(coverage))
+    allowed[allowedRegions] = TRUE
+    allowedWithGc = which(allowed & !is.na(plan$gcOfRegion))
+    regionsOfGcs = split(allowedWithGc, factor(plan$gcOfRegion[allowedWithGc], levels=seq_len(numberOfGcs)))
+  } else {
+    regionsOfGcs = plan$autosomalRegionsOfGcs
+  }
+  for (i in seq_len(numberOfGcs)) {
+    regions = regionsOfGcs[[i]]
+    if (!is.null(allowedRegions)) {
+      # too few allowed regions with this GC value: take the neighbouring GC values too
+      borderOfDistnace = 0.00
+      while (length(regions) < 20) {
+        borderOfDistnace = borderOfDistnace + 0.01
+        regions = which(allowed & plan$allGcs %in% c(plan$gcs[i] + seq(from=-borderOfDistnace, to=borderOfDistnace, by=0.01)))
       }
+    }
+    values = coverage[regions]
+    numberOfRegions[i] = length(values)
+    if (length(values) >= 50) {
+      factors[i] = median(values)
+      mads[i] = mad(values)
+    } else if (length(values) > 0) {
+      factors[i] = lehmanHodges(values)
     }
   }
-  if (!length(uniquesGcsToExclude) == 0)
-  uniques_gcs = uniques_gcs[-uniquesGcsToExclude]
-  print(paste("Percentage of regions remained after GC correction:", length(which(gcs %in% uniques_gcs)) / length(gcs)))
-  
-  if (is.null(allowedChroms)) {
-    allowedChromosomesAutosomesOnly = autosomes
-    gc_normalisation_factors = foreach (i = 1:length(uniques_gcs), .combine="rbind", .export=c("EstimateModeSimple", "lehmanHodges")) %dopar% {
-      curr_gc = uniques_gcs[i]
-      vector_of_gc <- which(gcs == curr_gc)
-      vector_of_gcs_in_allowed_chroms = intersect(vector_of_gc, allowedChromosomesAutosomesOnly)
-      numberOfRegionsUsed = length(vector_of_gcs_in_allowed_chroms)
-      mad_of_gc = rep(NA, ncol(coverages))
-      if (numberOfRegionsUsed == 0) {
-        gc_norm_factor = rep(NA, ncol(coverages))
-      } else if (numberOfRegionsUsed >= 50) {
-        gc_norm_factor <- as.vector(apply(coverages[vector_of_gcs_in_allowed_chroms,,drop=F], 2, median))
-        mad_of_gc = as.vector(apply(coverages[vector_of_gcs_in_allowed_chroms,,drop=F], 2, mad))
-      } else {
-        gc_norm_factor = as.vector(apply(coverages[vector_of_gcs_in_allowed_chroms,,drop=F], 2, lehmanHodges))
-      }
-      c(gc_norm_factor, rep(numberOfRegionsUsed, ncol(coverages)), mad_of_gc)
-    }
-  } else {
-    # The allowed regions of a sample do not depend on the GC value: find them once per sample
-    # (they used to be recomputed for every GC value)
-    allowedRegionsOfSamples = lapply(1:ncol(coverages), function(j) {
+  weights = NULL
+  if (opt$panelGC) {
+    blended = blendGcNormalisationFactors(plan$gcs, matrix(factors), matrix(numberOfRegions), matrix(mads))
+    factors = blended[[1]][,1]
+    weights = blended[[2]][,1]
+  }
+  corrected = !is.na(plan$gcOfRegion)
+  coverage[corrected] = coverage[corrected] - factors[plan$gcOfRegion[corrected]]
+  list(coverage = 2 ** coverage, weights = weights)
+}
+
+# weights: GC values x samples, from gcNormaliseSample()
+reportGcWeights <- function(weights) {
+  if (opt$panelGC) {
+    print(paste("GC values kept:", nrow(weights), "; of them closer to the smooth GC curve than to their own median (weight < 0.5 in most samples):",
+                sum(apply(weights, 1, median) < 0.5)))
+  }
+}
+
+# The whole matrix at once: returns list(normalised coverages, bed of the kept regions, bed of the removed regions)
+gc_and_sample_size_normalise <- function(info, coverages, allowedChroms=NULL) {
+  # allowedChroms is the list, index in the list = column in coverages
+  plan = gcNormalisationPlan(info)
+  weights = matrix(1, nrow=length(plan$gcs), ncol=ncol(coverages))
+  for (j in seq_len(ncol(coverages))) {
+    allowedRegions = NULL
+    if (!is.null(allowedChroms)) {
       tumorName = colnames(coverages)[j]
       position <- which(substring(names(allowedChroms), 1, nchar(tumorName)) == tumorName)
-      allowedChromosomesAutosomesOnly = c()
+      allowedRegions = c()
       if (length(position) == 1) {
-        if (!is.null(allowedChroms[[position]]))
         for (allowedArm in allowedChroms[[position]]) {
           splittedValue <- strsplit(allowedArm, "-")
           chrom = splittedValue[[1]][1]
           if (!chrom %in% c("chrX", "chrY", "X", "Y")) {
             startOfArm = as.numeric(splittedValue[[1]][2])
             endOfArm = as.numeric(splittedValue[[1]][3])
-            allowedChromosomesAutosomesOnly = union(allowedChromosomesAutosomesOnly, which(info[,1] == chrom &
-                                                                                             info[,2] >= startOfArm &
-                                                                                             info[,3] <= endOfArm))
+            allowedRegions = union(allowedRegions, which(info[,1] == chrom & info[,2] >= startOfArm & info[,3] <= endOfArm))
           }
         }
-      } 
-      if (length(allowedChromosomesAutosomesOnly) < 0.1 * nrow(info))
-        allowedChromosomesAutosomesOnly = which(!info[,1] %in% c("chrX", "chrY"))
-      allowedChromosomesAutosomesOnly
-    })
-    gc_normalisation_factors = foreach (i = 1:length(uniques_gcs), .combine="rbind", .export=c("EstimateModeSimple", "lehmanHodges")) %dopar% {
-      curr_gc = uniques_gcs[i]
-      vector_of_gc <- which(gcs == curr_gc)
-      gc_norm_factor = rep(1, ncol(coverages))
-      numberOfRegionsUsed = rep(0, ncol(coverages))
-      mad_of_gc = rep(NA, ncol(coverages))
-      for (j in 1:ncol(coverages)) {
-        allowedChromosomesAutosomesOnly = allowedRegionsOfSamples[[j]]
-        vector_of_gcs_in_allowed_chroms = intersect(vector_of_gc, allowedChromosomesAutosomesOnly)
-        borderOfDistnace = 0.00
-        while (length(vector_of_gcs_in_allowed_chroms) < 20) {
-          borderOfDistnace = borderOfDistnace + 0.01
-          tmpVectorOfGC = which(gcs %in% c(curr_gc + seq(from=-borderOfDistnace, to=borderOfDistnace, by=0.01)))
-          vector_of_gcs_in_allowed_chroms = intersect(tmpVectorOfGC, allowedChromosomesAutosomesOnly)
-        }
-        numberOfRegionsUsed[j] = length(vector_of_gcs_in_allowed_chroms)
-        if (length(vector_of_gcs_in_allowed_chroms) >= 50) {
-          gc_norm_factor[j] = median(coverages[vector_of_gcs_in_allowed_chroms,j])
-          mad_of_gc[j] = mad(coverages[vector_of_gcs_in_allowed_chroms,j])
-        } else {
-          gc_norm_factor[j] = lehmanHodges(coverages[vector_of_gcs_in_allowed_chroms,j])
-        }
       }
-      c(gc_norm_factor, numberOfRegionsUsed, mad_of_gc)
+      if (length(allowedRegions) < 0.1 * nrow(info))
+        allowedRegions = which(!info[,1] %in% c("chrX", "chrY"))
     }
+    normalised = gcNormaliseSample(coverages[,j], plan, allowedRegions)
+    coverages[,j] = normalised$coverage
+    if (!is.null(normalised$weights)) weights[,j] = normalised$weights
   }
-  numberOfSamples = ncol(coverages)
-  gc_normalisation_factors = matrix(gc_normalisation_factors, nrow=length(uniques_gcs))
-  numberOfRegionsPerGc = gc_normalisation_factors[,numberOfSamples + 1:numberOfSamples,drop=F]
-  madPerGc = gc_normalisation_factors[,2 * numberOfSamples + 1:numberOfSamples,drop=F]
-  gc_normalisation_factors = gc_normalisation_factors[,1:numberOfSamples,drop=F]
-  if (opt$panelGC) {
-    blended = blendGcNormalisationFactors(uniques_gcs, gc_normalisation_factors, numberOfRegionsPerGc, madPerGc)
-    gc_normalisation_factors = blended[[1]]
-    print(paste("GC values kept:", length(uniques_gcs), "; of them closer to the smooth GC curve than to their own median (weight < 0.5 in most samples):",
-                sum(apply(blended[[2]], 1, median) < 0.5)))
-  }
+  reportGcWeights(weights)
+  keptRegions = which(!is.na(plan$gcOfRegion))
+  removedRegions = which(is.na(plan$gcOfRegion))
+  if (length(removedRegions) > 0) coverages = subsetRegions(coverages, keptRegions)
+  return(list(coverages, info[keptRegions,], info[removedRegions,]))
+}
 
-  
-  for (i in 1:length(uniques_gcs)) {
-    rowsWithThatGC <- which(gcs == uniques_gcs[i])
-    # vectorised over all rows with this GC value (was a loop over single rows)
-    coverages[rowsWithThatGC,] = sweep(coverages[rowsWithThatGC,,drop=F], 2, gc_normalisation_factors[i,], FUN="-")
-  }
-  
-  infoToRemoveDueGC = matrix(0, nrow=0, ncol=ncol(info))
-  colnames(infoToRemoveDueGC) = colnames(info)
-  if (length(which(! gcs %in% uniques_gcs)) > 0) {
-    infoToRemoveDueGC = info[which(! gcs %in% uniques_gcs),]
-    coverages <- coverages[-which(! gcs %in% uniques_gcs),]
-    info <- info[-which(! gcs %in% uniques_gcs),]
-  }
-  
-  return(list(2 ** (coverages), info, infoToRemoveDueGC))
+# matr[regions,] + shift, filled column by column (no temporary copies of the matrix)
+subsetRegions <- function(matr, regions, shift = 0) {
+  result = matrix(0, nrow=length(regions), ncol=ncol(matr), dimnames=list(NULL, colnames(matr)))
+  for (j in seq_len(ncol(matr))) result[,j] = matr[regions,j] + shift
+  result
+}
+
+# apply(matr[regions,], 2, FUN) for a FUN that returns one number; apply() would copy the matrix twice
+statisticOfSamples <- function(matr, FUN, regions = NULL) {
+  result = vapply(seq_len(ncol(matr)), function(j) as.numeric(FUN(if (is.null(regions)) matr[,j] else matr[regions,j])), 0)
+  names(result) = colnames(matr)
+  result
 }
 
 
@@ -945,7 +945,7 @@ trimValues <- function(values, perc) {
 
 
 checkForDuplicatesAndRemove <- function(matr, sampleNameToRemain=NULL) {
-  summaries <- apply(matr, 2, summary)
+  summaries <- vapply(seq_len(ncol(matr)), function(j) c(unclass(summary(matr[,j]))), numeric(6))
   indicesToRemove = c()
   for (i in 1:ncol(summaries)) {
     for (j in 1:ncol(summaries)) {
@@ -981,14 +981,14 @@ checkForDuplicatesAndRemove <- function(matr, sampleNameToRemain=NULL) {
 
 
 determineAverageDepth <- function(rawCoverage, bedFile) {
-  avgDepth <- apply(as.matrix(rawCoverage[which(!bedFile[,1] %in% c("chrX","chrY")),]), 2, median)
+  avgDepth <- statisticOfSamples(rawCoverage, median, which(!bedFile[,1] %in% c("chrX","chrY")))
   avgDepth
 }
 
 
 writeOutLevelOfNoiseVersusCoverage <- function(avgDepth, gcNormalisedCov, bedFile, nameForOutputFile) {
   namesOfOutputFile = colnames(gcNormalisedCov)
-  noises <- round(apply(gcNormalisedCov[which(!bedFile[,1] %in% c("chrX","chrY")),], 2, mad), digits = 2)
+  noises <- round(statisticOfSamples(gcNormalisedCov, mad, which(!bedFile[,1] %in% c("chrX","chrY"))), digits = 2)
   tableForOutput <- cbind(namesOfOutputFile, noises, avgDepth)
   write.table(file = nameForOutputFile, tableForOutput, row.names = F, quote = F, sep="\t")
 }

@@ -38,9 +38,16 @@ Use absolute paths. If the run can not write its results, check the permissions 
 
 ## Parallel execution
 
-`--numberOfThreads N` uses N parallel workers: germline samples are called in parallel, one process per sample, and cohort-wide steps such as the normalisation are spread over the workers. Parallel and sequential runs give identical results. Parallel workers need process forking, so on Windows, or when workers can not be started for another reason, ClinCNV says so and runs sequentially.
+`--numberOfThreads N` uses N parallel workers: germline samples are called in parallel, one process per sample, and the slowest cohort-wide steps (noise per region, neighbour correlations) are spread over the workers. Parallel and sequential runs give identical results. Parallel workers need process forking, so on Windows, or when workers can not be started for another reason, ClinCNV says so and runs sequentially.
 
 Tumor-normal pairs are called one after the other. To use more cores for a large somatic cohort, split the pairs file and start one ClinCNV process per part, each with its own copy of the BAF folder (ClinCNV writes into it).
+
+## Memory
+
+Memory grows with the size of the coverage table (regions x samples x 8 bytes). A simulated cohort of 30 genomes in 1 kb windows (3.1 million regions, a table of 0.7 GB) needs 4.3 GB with one thread. With 150 such genomes, `--noPlot` and `R_GC_MEM_GROW=0` it needs 11.5 GB and 26 minutes to call one sample. If memory is tight:
+
+- Use `--numberOfThreads 1`. With more threads, every sample that is called at the same time needs memory of its own, about 3 GB for 3.1 million regions (the 30 genomes need 12.8 GB with 3 threads).
+- Set `R_GC_MEM_GROW=0` in front of the command (`R_GC_MEM_GROW=0 Rscript clinCNV.R ...`). R then frees unused memory more eagerly, at the price of a slightly slower run (3.6 GB for the 30 genomes).
 
 ## Tools for preparing the input
 
